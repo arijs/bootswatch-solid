@@ -342,7 +342,17 @@ export function namesModules(names, manifest) {
 	for (const theme of Object.keys(names.themes))
 		claim(`!theme:${theme}`, `${toIdentifier(theme)}Theme`)
 	for (const tag of Object.keys(names.elements)) claim(`!el:${tag}`, toIdentifier(`el-${tag}`))
-	for (const source of Object.keys(names.classes)) claim(source, toIdentifier(source))
+	// Margem negativa: `me--1` e `me-1` dariam o mesmo identificador (`me1`), e o primeiro a
+	// chegar ficava com o nome — o `me1` de quem importava era a margem NEGATIVA. O `--` antes
+	// de número vira `N` (`meN1`, `lgMsN2`); duas classes com o mesmo identificador é erro.
+	const classIds = new Map()
+	for (const source of Object.keys(names.classes)) {
+		const id = toIdentifier(source.replace(/--(?=\d)/g, '-n'))
+		if (classIds.has(id))
+			throw new Error(`identificador repetido em names.js: ${id} (.${classIds.get(id)} e .${source})`)
+		classIds.set(id, source)
+		claim(source, id)
+	}
 	// Custom properties: `--bs-carousel-interval` → `$carouselInterval`. O `$` não sai de
 	// `toIdentifier`, então não colide com classe; colisão entre vars é erro.
 	for (const source of Object.keys(names.vars))
