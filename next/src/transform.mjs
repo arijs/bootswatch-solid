@@ -62,6 +62,7 @@ function createSelectorTransform({
 	scopeClass,
 	varsClass,
 	bodyClass,
+	stampClass,
 	classNames,
 	stats,
 }) {
@@ -132,7 +133,11 @@ function createSelectorTransform({
 		if (!node.operator) {
 			// `[class]` = "tem alguma classe". No modo carimbado todo elemento tem a
 			// do tema; "alguma classe" passa a ser "alguma além do carimbo".
-			if (scope === 'stamped') node.replaceWith(pseudo(`:not([class="${scopeClass}"])`))
+			if (scope !== 'stamped') return
+			const only = stampClass
+				? `[class="${stampClass} ${scopeClass}"], [class="${scopeClass} ${stampClass}"]`
+				: `[class="${scopeClass}"]`
+			node.replaceWith(pseudo(`:not(${only})`))
 			return
 		}
 		const match = CLASS_MATCH[node.operator]
@@ -212,18 +217,59 @@ const ROOT_ONLY = /^(?:\s*(?::root|:host)\s*(?:,|$))+$/
  *   declaram. As que este tema não declara na raiz voltam a `initial` nela, para que
  *   um tema aninhado em outro não herde as custom properties do de fora.
  */
-export function transform(css, { scope, namer, scopeClass, varsClass, bodyClass, resetVars }) {
+/** Nomes de classe (de origem) usados nos seletores de um CSS. */
+export function classNamesOf(root, into = new Set()) {
+	const collect = selectorParser((sel) => {
+		sel.walkClasses((node) => {
+			into.add(node.value)
+		})
+	})
+	root.walkRules((rule) => {
+		if (!isKeyframes(rule.parent) && rule.selector.includes('.'))
+			collect.processSync(rule.selector)
+	})
+	return into
+}
+
+/** Nomes (de origem) dos `@keyframes` definidos num CSS. */
+export function keyframeNamesOf(root, into = new Set()) {
+	root.walkAtRules((rule) => {
+		if (isKeyframes(rule)) into.add(rule.params.trim())
+	})
+	return into
+}
+
+/**
+ * @param {string | import('postcss').Root} css
+ * @param {Iterable<string>} [opts.classNames]     classes conhecidas (padrão: as do
+ *   próprio CSS). Passe o conjunto completo ao transformar um CSS em pedaços.
+ * @param {Iterable<string>} [opts.keyframeNames]  idem, para os `@keyframes`.
+ * @param {string} [opts.stampClass]  modo carimbado com base compartilhada: a classe
+ *   genérica que todo elemento leva além da do tema.
+ */
+export function transform(
+	css,
+	{
+		scope,
+		namer,
+		scopeClass,
+		varsClass,
+		bodyClass,
+		resetVars,
+		stampClass,
+		classNames: knownClasses,
+		keyframeNames,
+	},
+) {
 	if (scope !== 'native' && scope !== 'stamped')
 		throw new Error(`scope deve ser 'native' ou 'stamped' (veio ${JSON.stringify(scope)})`)
-	const root = postcss.parse(css)
+	const root = typeof css === 'string' ? postcss.parse(css) : css.clone()
 	const renameVars = (text) => text.replace(BS_VAR, (v) => namer.cssVar(v))
 
 	// Keyframes: nome global. Renomeado junto com as classes.
 	const keyframes = new Map()
-	root.walkAtRules((rule) => {
-		if (isKeyframes(rule))
-			keyframes.set(rule.params.trim(), namer.keyframes(rule.params.trim()))
-	})
+	for (const name of keyframeNames ?? keyframeNamesOf(root))
+		keyframes.set(name, namer.keyframes(name))
 	const keyframesRef = keyframes.size
 		? new RegExp(`(?<![\\w-])(${[...keyframes.keys()].join('|')})(?![\\w-])`, 'g')
 		: null
@@ -232,16 +278,7 @@ export function transform(css, { scope, namer, scopeClass, varsClass, bodyClass,
 		(prop.startsWith('--') && prop.includes('animation'))
 
 	// Classes do tema: os seletores `[class*=…]` são resolvidos contra esta lista.
-	const classNames = new Set()
-	const collectClasses = selectorParser((sel) => {
-		sel.walkClasses((node) => {
-			classNames.add(node.value)
-		})
-	})
-	root.walkRules((rule) => {
-		if (!isKeyframes(rule.parent) && rule.selector.includes('.'))
-			collectClasses.processSync(rule.selector)
-	})
+	const classNames = new Set(knownClasses ?? classNamesOf(root))
 
 	const stats = { rules: 0, declarations: 0, classAttributes: 0, resetVars: 0 }
 	const rootVars = new Set()
@@ -251,6 +288,7 @@ export function transform(css, { scope, namer, scopeClass, varsClass, bodyClass,
 		scopeClass,
 		varsClass,
 		bodyClass,
+		stampClass,
 		classNames,
 		stats,
 	})

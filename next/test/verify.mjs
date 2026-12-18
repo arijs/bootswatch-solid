@@ -19,7 +19,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
-import { listThemes, themeCssPath, VARIANTS } from '../bin/build.mjs'
+import { listThemes, loadSources, sourceLocator, VARIANTS } from '../bin/build.mjs'
 import { createGenerator } from '../src/index.mjs'
 
 const { chromium } = createRequire(import.meta.url)('playwright')
@@ -44,8 +44,12 @@ const MODES = ['light', 'dark']
 const offline = (css) => css.replace(/@import url\([^)]*\);?/g, '')
 const fixture = await readFile(path.join(HERE, 'fixture.html'), 'utf8')
 
+/** `css`: um CSS ou vários; cada um vira um `<style>` (como arquivos separados). */
 const page_ = (css, body, htmlAttrs = '') =>
-	`<!doctype html><html ${htmlAttrs}><head><meta charset="utf-8"><style>${offline(css)}</style></head>${body}</html>`
+	`<!doctype html><html ${htmlAttrs}><head><meta charset="utf-8">${[css]
+		.flat()
+		.map((c) => `<style>${offline(c)}</style>`)
+		.join('')}</head>${body}</html>`
 
 /** Roda na página: estilo computado de cada elemento do contêiner. */
 function collect({ selector, index = 0, own = null, keyframes, vars }) {
@@ -82,6 +86,7 @@ function collect({ selector, index = 0, own = null, keyframes, vars }) {
 
 /** Roda na página: aplica o mapa de nomes (e o carimbo do tema) à marcação. */
 function applyNames({ selector, classes, stamp }) {
+	const stamps = (theme) => (stamp ? [stamp, theme] : [])
 	const unknown = new Set()
 	for (const root of document.querySelectorAll(selector)) {
 		const theme = root.dataset.stamp
@@ -91,8 +96,9 @@ function applyNames({ selector, classes, stamp }) {
 				if (cls in classes) el.classList.replace(cls, classes[cls])
 				else unknown.add(cls)
 			}
-			if (stamp) el.classList.add(theme)
+			el.classList.add(...stamps(theme))
 		}
+		root.classList.add(...stamps(theme))
 	}
 	return [...unknown]
 }
@@ -123,9 +129,7 @@ const browser = await chromium.launch()
 const page = await browser.newPage({ viewport: { width: 1000, height: 800 } })
 page.on('crash', () => console.log('!! a página caiu'))
 page.on('framenavigated', (f) => f.url() !== 'about:blank' && console.log('!! navegou', f.url()))
-const sources = new Map()
-for (const theme of new Set([...themes, ...EXTRA_THEMES]))
-	sources.set(theme, await readFile(themeCssPath(theme), 'utf8'))
+const sources = await loadSources([...new Set([...themes, ...EXTRA_THEMES])])
 
 // Referência: Bootstrap/Bootswatch original, por tema e modo.
 const reference = new Map()
@@ -157,18 +161,24 @@ for (const [name, options] of Object.entries(CONFIGS)) {
 	const preset = name in VARIANTS
 	const list =
 		preset && !args.includes('--quick') ? themes : EXTRA_THEMES.filter((t) => sources.has(t))
-	const gen = createGenerator(options)
-	for (const css of sources.values()) gen.scan(css)
-	const built = new Map(list.map((t) => [t, gen.theme(t, sources.get(t))]))
-	const names = gen.names()
-	const stamp = options.scope === 'stamped'
+	// A base é o que os temas DESTE build têm em comum.
+	const subset = new Map([...sources].filter(([t]) => list.includes(t)))
+	const { files, names, manifest } = createGenerator(options).build({
+		sources: subset,
+		sourceAt: await sourceLocator(subset),
+	})
+	const base = files.get('base/all.css')
+	const built = new Map(
+		list.map((t) => [t, { css: files.get(`themes/${t}.css`), scopeClass: names.themes[t] }]),
+	)
+	const stamp = names.stamp
 	let elements = 0
 
 	for (const theme of list) {
 		const { css, scopeClass } = built.get(theme)
 		for (const mode of MODES) {
 			const root = `<div id="root" class="${scopeClass} ${names.root.vars} ${names.root.body}" data-stamp="${scopeClass}" data-bs-theme="${mode}">${fixture}</div>`
-			await page.setContent(page_(css, `<body style="margin:0">${root}</body>`), {
+			await page.setContent(page_([base, css], `<body style="margin:0">${root}</body>`), {
 				waitUntil: 'load',
 			})
 			const unknown = await page.evaluate(applyNames, {
@@ -189,6 +199,29 @@ for (const [name, options] of Object.entries(CONFIGS)) {
 		}
 	}
 
+	// A base carregada família por família, na ordem do manifesto, e o tema ANTES
+	// dela: tem de dar o mesmo que o `all.css` seguido do tema.
+	{
+		const theme = list.includes('darkly') ? 'darkly' : list[0]
+		const { css, scopeClass } = built.get(theme)
+		const pieces = manifest.order.map((family) => files.get(manifest.families[family].file))
+		const root = `<div id="root" class="${scopeClass} ${names.root.vars} ${names.root.body}" data-stamp="${scopeClass}" data-bs-theme="dark">${fixture}</div>`
+		await page.setContent(page_([css, ...pieces], `<body style="margin:0">${root}</body>`), {
+			waitUntil: 'load',
+		})
+		await page.evaluate(applyNames, { selector: '#root', classes: names.classes, stamp })
+		const got = await page.evaluate(collect, {
+			selector: '#root',
+			keyframes: names.keyframes,
+			vars: names.vars,
+		})
+		checked += got.length
+		report(
+			`${name} · ${theme} · dark · por família, tema primeiro`,
+			diff(await referenceOf(theme, 'dark'), got),
+		)
+	}
+
 	// Temas aninhados: cada bloco tem de sair igual ao seu tema sozinho.
 	const nest = [
 		// O mesmo tema duas vezes, claro por fora e escuro por dentro. (O inverso
@@ -204,7 +237,7 @@ for (const [name, options] of Object.entries(CONFIGS)) {
 		return `<div class="${cls} ${names.root.vars} ${names.root.body} nest" data-stamp="${cls}" data-bs-theme="${mode}">${fixture}${inner}</div>`
 	}
 	const html = nest.reduceRight((inner, level) => block(level, inner), '')
-	const css = [...new Set(nest.map(([t]) => t))].map((t) => built.get(t).css).join('\n')
+	const css = [base, ...[...new Set(nest.map(([t]) => t))].map((t) => built.get(t).css)]
 	await page.setContent(page_(css, `<body style="margin:0">${html}</body>`), {
 		waitUntil: 'load',
 	})

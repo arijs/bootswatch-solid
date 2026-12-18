@@ -2,9 +2,19 @@
 /**
  * Gera o CSS pré-compilado das duas variantes padrão:
  *
- *   dist/scope/<tema>.css    `@scope`, nomes do Bootstrap
- *   dist/hashed/<tema>.css   classes carimbadas, classes e variáveis com hash
- *   dist/<variante>/names.{json,js,d.ts}
+ *   dist/scope/    `@scope`, nomes do Bootstrap
+ *   dist/hashed/   classes carimbadas, classes e variáveis com hash
+ *
+ * Em cada uma:
+ *
+ *   base/all.css               o que é igual em todos os temas
+ *   base/<família>.css         a base, por parcial Sass (`card`, `forms/check`…)
+ *   base/<grupo>.css           agregados por pasta (`forms`, `buttons`…)
+ *   base/utilities/<bp>.css    utilitários e grid também por breakpoint
+ *   themes/<tema>.css          só o que o tema tem de próprio
+ *   names.{json,js,d.ts}       todos os nomes;  names/<família>.{js,d.ts}
+ *   manifest.json              famílias, ordem de carga, tamanhos
+ *   utilities.json             cada utilitário e suas regras (emissão sob demanda)
  *
  *   node bin/build.mjs [--theme=darkly,flatly] [--out=dist]
  */
@@ -14,7 +24,9 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
-import { createGenerator, namesModule } from '../src/index.mjs'
+import { SourceMapConsumer } from 'source-map-js'
+
+import { createGenerator, namesModules } from '../src/index.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 
@@ -40,6 +52,28 @@ export function themeCssPath(theme) {
 		: path.join(BOOTSWATCH_DIST, theme, 'bootstrap.css')
 }
 
+/** tema → CSS; `bootstrap` primeiro (é a referência da base). */
+export async function loadSources(themes) {
+	const sources = new Map()
+	const ordered = themes.includes('bootstrap')
+		? ['bootstrap', ...themes.filter((t) => t !== 'bootstrap')]
+		: themes
+	for (const theme of ordered) sources.set(theme, await readFile(themeCssPath(theme), 'utf8'))
+	return sources
+}
+
+/**
+ * Posição no `bootstrap.css` → parcial Sass de origem, pelo source map que vem no
+ * pacote do Bootstrap. Só vale quando a referência é o tema `bootstrap`.
+ */
+export async function sourceLocator(sources) {
+	if (sources.keys().next().value !== 'bootstrap') return undefined
+	const map = new SourceMapConsumer(
+		JSON.parse(await readFile(`${themeCssPath('bootstrap')}.map`, 'utf8')),
+	)
+	return (position) => map.originalPositionFor(position).source
+}
+
 async function main() {
 	const args = process.argv.slice(2)
 	const arg = (k) => args.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3)
@@ -47,30 +81,39 @@ async function main() {
 	const out = path.resolve(HERE, '..', arg('out') ?? 'dist')
 	await rm(out, { recursive: true, force: true })
 
-	const sources = new Map()
-	for (const theme of themes) sources.set(theme, await readFile(themeCssPath(theme), 'utf8'))
+	const sources = await loadSources(themes)
+	const sourceAt = await sourceLocator(sources)
+	const srcBytes = [...sources.values()].reduce((n, s) => n + Buffer.byteLength(s), 0)
+	const mb = (n) => (n / 1048576).toFixed(2)
+	const kb = (n) => (n / 1024).toFixed(1)
 
 	for (const [variant, options] of Object.entries(VARIANTS)) {
 		const t0 = performance.now()
-		const gen = createGenerator(options)
-		for (const css of sources.values()) gen.scan(css)
+		const built = createGenerator(options).build({ sources, sourceAt })
 		const dir = path.join(out, variant)
-		await mkdir(dir, { recursive: true })
-		let bytes = 0
-		for (const [theme, css] of sources) {
-			const result = gen.theme(theme, css)
-			bytes += Buffer.byteLength(result.css)
-			await writeFile(path.join(dir, `${theme}.css`), result.css)
+		const write = async (file, content) => {
+			const target = path.join(dir, file)
+			await mkdir(path.dirname(target), { recursive: true })
+			await writeFile(target, content)
 		}
-		const names = gen.names()
-		const mod = namesModule(names)
-		await writeFile(path.join(dir, 'names.json'), `${JSON.stringify(names, null, '\t')}\n`)
-		await writeFile(path.join(dir, 'names.js'), mod.js)
-		await writeFile(path.join(dir, 'names.d.ts'), mod.dts)
-		const srcBytes = [...sources.values()].reduce((n, s) => n + Buffer.byteLength(s), 0)
+		let total = 0
+		for (const [file, css] of built.files) {
+			total += Buffer.byteLength(css)
+			await write(file, css)
+		}
+		for (const [file, content] of namesModules(built.names, built.manifest))
+			await write(file, content)
+		await write('names.json', `${JSON.stringify(built.names, null, '\t')}\n`)
+		await write('manifest.json', `${JSON.stringify(built.manifest, null, '\t')}\n`)
+		if (built.utilities) await write('utilities.json', `${JSON.stringify(built.utilities)}\n`)
+
+		const base = Buffer.byteLength(built.files.get('base/all.css'))
+		const themeBytes = Object.values(built.manifest.themes).map((t) => t.bytes)
+		const mean = themeBytes.reduce((a, b) => a + b, 0) / themeBytes.length
 		console.log(
-			`${variant.padEnd(7)} ${themes.length} temas  ${(bytes / 1048576).toFixed(2)} MB (fonte ${(srcBytes / 1048576).toFixed(2)} MB)  ` +
-				`${Object.keys(names.classes).length} classes  ${Object.keys(names.vars).length} vars  ` +
+			`${variant.padEnd(7)} ${sources.size} temas  base ${kb(base)} KB  tema ${kb(mean)} KB (média)  ` +
+				`base + temas ${mb(base + mean * themeBytes.length)} MB (fonte ${mb(srcBytes)} MB)  ` +
+				`${Object.keys(built.manifest.families).length} famílias  ${built.files.size} arquivos, ${mb(total)} MB  ` +
 				`${((performance.now() - t0) / 1000).toFixed(1)} s`,
 		)
 	}
