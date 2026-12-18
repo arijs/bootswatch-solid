@@ -40,4 +40,5 @@ que acumulava variáveis e estilo de página). Agora são três classes, como no
 - Raiz do darkly escuro, nas duas variantes pré-compiladas: com `tema vars body` o fundo, a cor e
   a fonte batem com o `<body>` do Bootswatch original; com `tema vars` as variáveis existem e o
   estilo de página não é aplicado; só com `tema`, nem as variáveis.
-- VERIFY_FULL
+- Verificação completa das duas variantes pré-compiladas (`scope` e `hashed`), 28 temas, claro e
+  escuro, mais 4 níveis aninhados cada: 20.760 elementos, 0 casos com diferença.
