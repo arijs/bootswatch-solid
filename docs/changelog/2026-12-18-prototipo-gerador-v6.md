@@ -27,7 +27,7 @@ Pasta nova `next/`, independente do build atual (nada do pacote 0.2.x foi altera
 - `src/names.mjs` — nomes: `prefix`, `classHash`, `varPrefix`, `varHash`; hash padrão estável
   (depende só do nome) e erro em caso de colisão.
 - `src/transform.mjs` — transformação CSS → CSS com PostCSS, em dois modos de escopo:
-  `native` (`@scope (.tema) to (.raiz)`) e `stamped` (`:where(.tema)` em cada composto).
+  `native` (`@scope (.tema) to (.vars)`) e `stamped` (`:where(.tema)` em cada composto).
 - `src/index.mjs` — `createGenerator(opções)` → `scan()`, `theme()`, `names()`; `namesModule()`.
 - `bin/build.mjs` — as duas variantes pré-compiladas: `dist/scope/` e `dist/hashed/`
   (hashes + classes carimbadas, sem `@scope`), com `names.{json,js,d.ts}`.

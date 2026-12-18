@@ -9,8 +9,9 @@
  *     'stamped'  cada elemento estilizado leva a classe do tema; cada composto de
  *                cada seletor ganha `:where(.tema)`. Não depende de `@scope`.
  *
- * Nos dois modos a raiz do tema é um elemento com `.raiz.tema`, e faz o papel de
- * `:root`/`html`/`body`. Nenhum modo altera a especificidade das regras de origem:
+ * Nos dois modos a raiz do tema é um elemento com `.tema.vars`: a classe `vars`
+ * recebe o que era de `:root` (as custom properties do tema) e marca onde um tema
+ * começa. As regras de `html`/`body` ficam numa classe à parte, `body`, opcional. Nenhum modo altera a especificidade das regras de origem:
  * `@scope` não soma especificidade e `:where()` vale zero.
  */
 
@@ -55,9 +56,17 @@ const CLASS_MATCH = {
 	'|=': (name, v) => name === v || name.startsWith(`${v}-`),
 }
 
-function createSelectorTransform({ scope, namer, scopeClass, rootClass, classNames, stats }) {
+function createSelectorTransform({
+	scope,
+	namer,
+	scopeClass,
+	varsClass,
+	bodyClass,
+	classNames,
+	stats,
+}) {
 	const S = String(selectorParser.className({ value: scopeClass }))
-	const R = String(selectorParser.className({ value: rootClass }))
+	const B = String(selectorParser.className({ value: bodyClass }))
 	const pseudo = (value) => selectorParser.pseudo({ value })
 
 	function native(selector, extra) {
@@ -65,12 +74,18 @@ function createSelectorTransform({ scope, namer, scopeClass, rootClass, classNam
 		let hasRoot = false
 		for (const compound of parts) {
 			for (const node of compound) {
-				const isRoot =
-					(node.type === 'pseudo' && ROOT_PSEUDOS.has(node.value)) ||
-					(node.type === 'tag' && ROOT_TAGS.has(node.value.toLowerCase()))
-				if (!isRoot) continue
-				node.replaceWith(pseudo(':scope'))
-				hasRoot = true
+				if (node.type === 'pseudo' && ROOT_PSEUDOS.has(node.value)) {
+					// `:root` (0,1,0) → `:where(:scope).vars` (0,1,0).
+					node.replaceWith(
+						pseudo(':where(:scope)'),
+						selectorParser.className({ value: varsClass }),
+					)
+					hasRoot = true
+				} else if (node.type === 'tag' && ROOT_TAGS.has(node.value.toLowerCase())) {
+					// `html`/`body` (0,0,1) → `:where(:scope.body)` (0).
+					node.replaceWith(pseudo(`:where(:scope${B})`))
+					hasRoot = true
+				}
 			}
 		}
 		// Dentro de `@scope` um seletor sem `:scope` só casa com DESCENDENTES da raiz.
@@ -92,12 +107,12 @@ function createSelectorTransform({ scope, namer, scopeClass, rootClass, classNam
 		const done = new Set()
 		for (const node of [...selector.nodes]) {
 			if (node.type === 'pseudo' && ROOT_PSEUDOS.has(node.value)) {
-				// `:root` (0,1,0) → `.raiz` (0,1,0): mesma especificidade.
-				node.replaceWith(selectorParser.className({ value: rootClass }))
+				// `:root` (0,1,0) → `.vars` (0,1,0): mesma especificidade.
+				node.replaceWith(selectorParser.className({ value: varsClass }))
 			} else if (node.type === 'tag' && ROOT_TAGS.has(node.value.toLowerCase())) {
 				// `html`/`body` valem (0,0,1) e não existem na raiz de um tema (um <div>).
 				// Vão inteiros para o `:where()`; a especificidade cai para 0.
-				const stamp = pseudo(`:where(${S}${R})`)
+				const stamp = pseudo(`:where(${S}${B})`)
 				node.replaceWith(stamp)
 				done.add(stamp)
 			}
@@ -179,7 +194,9 @@ function wrapInScope(container, params) {
  * @param {'native'|'stamped'} opts.scope
  * @param {ReturnType<import('./names.mjs').createNamer>} opts.namer
  * @param {string} opts.scopeClass  classe (já nomeada) do tema, ex. `bsw-darkly`
- * @param {string} opts.rootClass   classe (já nomeada) da raiz de qualquer tema, ex. `bsw`
+ * @param {string} opts.varsClass   classe (já nomeada) que recebe as custom properties do
+ *   tema (o papel de `:root`); marca a raiz de qualquer tema, ex. `bsw-vars`
+ * @param {string} opts.bodyClass   classe (já nomeada) que recebe as regras de `html`/`body`
  */
 /** Custom properties `--bs-*` declaradas num CSS (nomes de origem). */
 export function declaredVars(css) {
@@ -195,7 +212,7 @@ const ROOT_ONLY = /^(?:\s*(?::root|:host)\s*(?:,|$))+$/
  *   declaram. As que este tema não declara na raiz voltam a `initial` nela, para que
  *   um tema aninhado em outro não herde as custom properties do de fora.
  */
-export function transform(css, { scope, namer, scopeClass, rootClass, resetVars }) {
+export function transform(css, { scope, namer, scopeClass, varsClass, bodyClass, resetVars }) {
 	if (scope !== 'native' && scope !== 'stamped')
 		throw new Error(`scope deve ser 'native' ou 'stamped' (veio ${JSON.stringify(scope)})`)
 	const root = postcss.parse(css)
@@ -232,7 +249,8 @@ export function transform(css, { scope, namer, scopeClass, rootClass, resetVars 
 		scope,
 		namer,
 		scopeClass,
-		rootClass,
+		varsClass,
+		bodyClass,
 		classNames,
 		stats,
 	})
@@ -265,9 +283,9 @@ export function transform(css, { scope, namer, scopeClass, rootClass, resetVars 
 		// Na camada mais fraca e com especificidade zero: qualquer declaração do
 		// próprio tema ganha.
 		const S = String(selectorParser.className({ value: scopeClass }))
-		const R = String(selectorParser.className({ value: rootClass }))
+		const V = String(selectorParser.className({ value: varsClass }))
 		const rule = postcss.rule({
-			selector: scope === 'native' ? ':where(:scope)' : `:where(${S}${R})`,
+			selector: scope === 'native' ? `:where(:scope${V})` : `:where(${S}${V})`,
 			raws: { before: '\n  ', after: '\n  ', semicolon: true },
 		})
 		for (const v of reset)
@@ -298,7 +316,7 @@ export function transform(css, { scope, namer, scopeClass, rootClass, resetVars 
 
 	if (scope === 'native') {
 		const sel = (name) => String(selectorParser.className({ value: name }))
-		wrapInScope(root, `(${sel(scopeClass)}) to (${sel(rootClass)})`)
+		wrapInScope(root, `(${sel(scopeClass)}) to (${sel(varsClass)})`)
 	}
 
 	return { css: root.toString(), stats }

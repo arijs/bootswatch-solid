@@ -167,7 +167,7 @@ for (const [name, options] of Object.entries(CONFIGS)) {
 	for (const theme of list) {
 		const { css, scopeClass } = built.get(theme)
 		for (const mode of MODES) {
-			const root = `<div id="root" class="${names.root} ${scopeClass}" data-stamp="${scopeClass}" data-bs-theme="${mode}">${fixture}</div>`
+			const root = `<div id="root" class="${scopeClass} ${names.root.vars} ${names.root.body}" data-stamp="${scopeClass}" data-bs-theme="${mode}">${fixture}</div>`
 			await page.setContent(page_(css, `<body style="margin:0">${root}</body>`), {
 				waitUntil: 'load',
 			})
@@ -201,7 +201,7 @@ for (const [name, options] of Object.entries(CONFIGS)) {
 	].filter(([t]) => built.has(t))
 	const block = ([theme, mode], inner) => {
 		const cls = built.get(theme).scopeClass
-		return `<div class="${names.root} ${cls} nest" data-stamp="${cls}" data-bs-theme="${mode}">${fixture}${inner}</div>`
+		return `<div class="${cls} ${names.root.vars} ${names.root.body} nest" data-stamp="${cls}" data-bs-theme="${mode}">${fixture}${inner}</div>`
 	}
 	const html = nest.reduceRight((inner, level) => block(level, inner), '')
 	const css = [...new Set(nest.map(([t]) => t))].map((t) => built.get(t).css).join('\n')

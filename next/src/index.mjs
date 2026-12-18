@@ -6,7 +6,7 @@
  *   const gen = createGenerator({ scope: 'native', prefix: 'x-', classHash: meuHash })
  *
  *   const { css, scopeClass } = gen.theme('darkly', cssDoTema)
- *   gen.names()  // { root, themes, classes, vars, keyframes } — vale para todos os temas gerados
+ *   gen.names()  // { root: { vars, body }, themes, classes, vars, keyframes } — vale para todos os temas gerados
  */
 
 import { createNamer, toIdentifier } from './names.mjs'
@@ -29,7 +29,8 @@ export function createGenerator({
 	isolate = true,
 } = {}) {
 	const namer = createNamer({ prefix, classHash, varPrefix, varHash })
-	const rootClass = namer.scope(rootName)
+	const varsClass = namer.scope(`${rootName}-vars`)
+	const bodyClass = namer.scope(`${rootName}-body`)
 	const themes = {}
 	const known = new Set()
 
@@ -46,25 +47,29 @@ export function createGenerator({
 		},
 		theme(theme, css) {
 			this.scan(css)
+			if (theme === 'vars' || theme === 'body')
+				throw new Error(`"${theme}" não pode ser nome de tema (classe reservada)`)
 			const scopeClass = namer.scope(`${rootName}-${theme}`)
 			themes[theme] = scopeClass
 			const out = transform(css, {
 				scope,
 				namer,
 				scopeClass,
-				rootClass,
+				varsClass,
+				bodyClass,
 				resetVars: isolate ? known : null,
 			})
-			return { ...out, scopeClass, rootClass }
+			return { ...out, scopeClass, varsClass, bodyClass }
 		},
 		names() {
 			const obj = (map) => Object.fromEntries([...map].sort(([a], [b]) => (a < b ? -1 : 1)))
 			const classes = obj(namer.maps.class)
-			delete classes[rootName]
+			delete classes[`${rootName}-vars`]
+			delete classes[`${rootName}-body`]
 			for (const theme of Object.keys(themes)) delete classes[`${rootName}-${theme}`]
 			return {
 				scope,
-				root: rootClass,
+				root: { vars: varsClass, body: bodyClass },
 				themes: { ...themes },
 				classes,
 				vars: obj(namer.maps.var),
@@ -89,7 +94,16 @@ export function namesModule(names) {
 		lines.push(`export const ${unique} = ${JSON.stringify(value)}`)
 		types.push(`/** ${doc} */\nexport declare const ${unique}: string`)
 	}
-	add('root', names.root, 'Classe da raiz de qualquer tema.')
+	add(
+		'vars',
+		names.root.vars,
+		'Custom properties do tema; vai na raiz de cada tema, junto da classe do tema.',
+	)
+	add(
+		'body',
+		names.root.body,
+		'Estilos de `html`/`body` (fundo, cor, tipografia); opcional na raiz do tema.',
+	)
 	for (const [theme, cls] of Object.entries(names.themes))
 		add(`${toIdentifier(theme)}Theme`, cls, `Classe do tema "${theme}".`)
 	for (const [source, cls] of Object.entries(names.classes))
