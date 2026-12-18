@@ -26,7 +26,8 @@ componente as lê. Vale para botão, alerta, badge, item de lista, tabela, check
 |---|---|---|
 | `btnPrimary`, `btnSecondary`, `btnSuccess`, `btnDanger`, `btnWarning`, `btnInfo` | `btn-solid` + `theme-<cor>` | troca |
 | `btnOutlinePrimary`, `btnOutlineSecondary`, `btnOutlineDanger` | `btn-outline` + `theme-<cor>` | troca |
-| `btnDark`, `btnLight` | não há `theme-dark`/`theme-light`; candidatos: `btn-solid theme-inverse`, `btn-subtle theme-secondary` | decidir |
+| `btnLight` | `btn-outline` + `theme-secondary` (decidido; ver "caso a caso") | troca |
+| `btnDark` | sem uso no DDSOFT; sai | remover |
 | `alertPrimary`, `alertSecondary`, `alertSuccess`, `alertDanger`, `alertWarning`, `alertInfo` | `alert` + `theme-<cor>` | troca |
 | `listGroupItemSecondary`, `…Success`, `…Danger`, `…Warning` | `list-group-item` + `theme-<cor>` | troca |
 | `tableSuccess`, `tableDanger`, `tableWarning` | `theme-<cor>` na linha/célula (a tabela lê `--bs-theme-bg-subtle`) | troca, conferir visual |
@@ -101,7 +102,7 @@ São 85 usos; quase todos passam por um componente central ou repetem o mesmo pa
 | `modalDialogCentered` | 1 | `components/Modal.tsx` | tirar: o `.dialog` do v6 tem `margin: auto`, já centraliza | conferir no navegador |
 | `cardTitle`, `cardText` | 2, 1 | `components/Card.tsx` e um `<h5>` em `PlataformaSql.tsx` | `mb-2` no título; `cardText` sai (só zerava a margem do último filho) | conferir no navegador |
 | `btnDark` | 1 | só a entrada `dark` do mapa em `components/Button.tsx`; nenhuma tela usa | tirar a variante | nada |
-| `btnLight` | 40 | sempre o mesmo papel: ação secundária discreta (Subir/Descer, Alterar, Remover, links de navegação) | uma troca só: `btn-subtle` + `theme-secondary` | escolha visual, uma vez: `btn-subtle` ou `btn-text` |
+| `btnLight` | 40 | sempre o mesmo papel: ação secundária discreta (Subir/Descer, Alterar, Remover, links de navegação) | **decidido (18/12/2026): `btn-outline` + `theme-secondary`**. O `btn-subtle` passa impressão de desabilitado. Os 10 com `is-perigo` viram `btn-outline` + `theme-danger`, e o CSS `is-perigo` desses botões sai | nada |
 | `dropdownToggle` | 3 | `layout/Dropdown.tsx`, `BotaoGerarSenha.tsx`, `Cobrancas.tsx` | o v6 não desenha a seta; pôr a seta na marcação, dentro de `Dropdown.tsx` | qual seta (caractere ou ícone) |
 | `dropdownToggleSplit` | 2 | `BotaoGerarSenha.tsx`, `RegistroDeCampo.tsx` | a classe `menu-toggle-split` existe no v6 só como gancho do `input-group`; resolver junto com a seta | depende do runtime JS do menu |
 | `varBsPrimary`, `…Secondary`, `…Success`, `…Danger`, `…Warning`, `…Info` | 12 | 6 são os apelidos `--app-<cor>` de `ThemeProvider.tsx`; os outros 6 são cor de barra/indicador em `Backup.tsx` e `PlataformaCadastros.tsx` | `--bs-<cor>-base`: é a cor única da paleta, como era o `--bs-<cor>` | conferir texto no modo escuro (ver abaixo) |
@@ -114,5 +115,4 @@ a mesma cor em claro e escuro, e `-fg` é a versão para texto, que muda com o m
 por `-base` reproduz o que há hoje; separar texto (`-fg`) de fundo (`-base`) é melhoria e pode
 ficar para depois.
 
-Resultado: sobram duas escolhas visuais (`btnLight` e a seta do menu) e três conferências no
-navegador. O resto é troca mecânica.
+Resultado: sobra uma escolha visual (a seta do menu) e três conferências no navegador. O resto é troca mecânica.
