@@ -46,5 +46,6 @@ pelo Vite e não corresponde mais a um arquivo do pacote.
   As fontes da web são respondidas com CSS vazio dos dois lados; antes disso a
   primeira de duas rodadas falhou por 1px de altura.
 - `test/rules.mjs`: 16 de 16. `biome ci next scripts`: limpo.
-- A verificação completa do gerador (`test/verify.mjs`, 28 temas) não tinha terminado quando
-  este registro foi escrito.
+- `test/verify.mjs` completo (28 temas nas duas variantes pré-compiladas, 3 temas nas duas
+  combinações extras; claro e escuro; por família; CSS enxuto; sem classes; 4 níveis aninhados):
+  26.988 elementos, 0 casos com diferença.

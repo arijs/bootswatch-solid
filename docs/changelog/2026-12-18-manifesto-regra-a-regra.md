@@ -42,4 +42,6 @@ nos utilitários; plugin e pacote Solid antes da tabela v5→v6):
   com diferença, nas 4 configurações. Na `hashed`/darkly: base de 533 KB para 106 KB, tema de
   51 KB para 30 KB.
 - `biome ci next scripts`: limpo.
-- A verificação completa (28 temas) não tinha terminado quando este registro foi escrito.
+- `test/verify.mjs` completo (28 temas nas duas variantes pré-compiladas, 3 temas nas duas
+  combinações extras; claro e escuro; por família; CSS enxuto; sem classes; 4 níveis aninhados):
+  26.988 elementos, 0 casos com diferença.

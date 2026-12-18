@@ -41,4 +41,6 @@ classe.
   casos com diferença. Com as classes de elemento e o carimbo aplicados, o estilo computado é o
   do Bootstrap original; sem classe nenhuma, é o de uma página sem CSS.
 - `test/utilities.mjs`: 10 de 10.
-- A verificação completa (28 temas) ainda não tinha rodado quando este registro foi escrito.
+- `test/verify.mjs` completo (28 temas nas duas variantes pré-compiladas, 3 temas nas duas
+  combinações extras; claro e escuro; por família; CSS enxuto; sem classes; 4 níveis aninhados):
+  26.988 elementos, 0 casos com diferença. (Rodada feita depois, já com o manifesto regra a regra.)
