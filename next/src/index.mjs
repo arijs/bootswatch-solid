@@ -27,6 +27,12 @@ export function createGenerator({
 	 * outros temas declaram (ver `scan`) e ele não voltam a `initial`.
 	 */
 	isolate = true,
+	/**
+	 * Classes que não aparecem no CSS mas precisam de nome final, porque o JS as usa
+	 * (ex.: as do runtime do Bootstrap que só servem de gancho). Passam pelo mesmo
+	 * prefixo/hash e entram em `names()`.
+	 */
+	extraClasses = [],
 } = {}) {
 	const namer = createNamer({ prefix, classHash, varPrefix, varHash })
 	const varsClass = namer.scope(`${rootName}-vars`)
@@ -62,6 +68,7 @@ export function createGenerator({
 			return { ...out, scopeClass, varsClass, bodyClass }
 		},
 		names() {
+			for (const name of extraClasses) namer.cls(name)
 			const obj = (map) => Object.fromEntries([...map].sort(([a], [b]) => (a < b ? -1 : 1)))
 			const classes = obj(namer.maps.class)
 			delete classes[`${rootName}-vars`]
@@ -80,6 +87,20 @@ export function createGenerator({
 }
 
 /**
+ * Palavras reservadas de um módulo ES (código estrito): não valem como nome de
+ * `export const`. Uma classe cujo identificador cai aqui ganha `_` no fim
+ * (`.switch` → `switch_`), como um identificador repetido.
+ */
+export const RESERVED_WORDS = new Set(
+	(
+		'await break case catch class const continue debugger default delete do else enum ' +
+		'export extends false finally for function if implements import in instanceof ' +
+		'interface let new null package private protected public return static super ' +
+		'switch this throw true try typeof var void while with yield arguments eval'
+	).split(' '),
+)
+
+/**
  * Módulo ES dos nomes: `export const btn = "…"`. Os identificadores são os mesmos
  * em qualquer variante, então trocar de variante é trocar o caminho do import.
  */
@@ -87,13 +108,25 @@ export function namesModule(names) {
 	const used = new Map()
 	const lines = []
 	const types = []
-	const add = (id, value, doc) => {
-		let unique = id
+	const add = (id, value, doc, { strict = false, type = 'string' } = {}) => {
+		let unique = RESERVED_WORDS.has(id) ? `${id}_` : id
+		if (strict && used.has(unique))
+			throw new Error(`identificador repetido em names.js: ${unique} (${doc})`)
 		while (used.has(unique)) unique += '_'
 		used.set(unique, value)
 		lines.push(`export const ${unique} = ${JSON.stringify(value)}`)
-		types.push(`/** ${doc} */\nexport declare const ${unique}: string`)
+		types.push(`/** ${doc} */\nexport declare const ${unique}: ${type}`)
 	}
+	add(
+		'scope',
+		names.scope,
+		'Modo de escopo do CSS: `native` (`@scope`) ou `stamped` (classe do tema em cada elemento).',
+		{ strict: true, type: "'native' | 'stamped'" },
+	)
+	add('themeClasses', Object.values(names.themes), 'Classes de todos os temas gerados.', {
+		strict: true,
+		type: 'readonly string[]',
+	})
 	add(
 		'vars',
 		names.root.vars,
@@ -108,5 +141,11 @@ export function namesModule(names) {
 		add(`${toIdentifier(theme)}Theme`, cls, `Classe do tema "${theme}".`)
 	for (const [source, cls] of Object.entries(names.classes))
 		add(toIdentifier(source), cls, `\`.${source}\``)
+	// Custom properties: `--bs-carousel-interval` → `$carouselInterval`. O `$` não sai de
+	// `toIdentifier`, então não colide com classe; colisão entre vars é erro.
+	for (const [source, name] of Object.entries(names.vars))
+		add(`$${toIdentifier(source.replace(/^--bs-/, ''))}`, name, `\`${source}\``, {
+			strict: true,
+		})
 	return { js: `${lines.join('\n')}\n`, dts: `${types.join('\n')}\n` }
 }

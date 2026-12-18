@@ -90,6 +90,27 @@ Cada pasta traz `<tema>.css` (28 temas: `bootstrap` + 27 do Bootswatch) e
 (`btn`, `mdDrawer`, `darklyTheme`, `vars`, `body`), então trocar de variante é trocar o
 caminho do import.
 
+O que `names.js` exporta:
+
+| export | valor |
+|---|---|
+| `scope` | `'native'` ou `'stamped'`: modo de escopo do CSS |
+| `themeClasses` | as classes de todos os temas gerados |
+| `vars`, `body` | classes da raiz do tema |
+| `<tema>Theme` | classe de cada tema (`darklyTheme`) |
+| classes | `btn`, `mdDrawer` (`md:drawer`), `_2xlDrawer` (`2xl:drawer`) |
+| custom properties | `$carouselInterval` (`--bs-carousel-interval`); o `$` não colide com classe |
+
+Um identificador que seja palavra reservada do JS ganha `_` no fim (`.switch` →
+`switch_`), como um identificador repetido. Duas custom properties com o mesmo
+identificador são erro.
+
+A opção `extraClasses` do gerador dá nome final a classes que nenhum CSS declara. O build
+passa `RUNTIME_CLASSES`: as classes que o runtime JS do Bootstrap 6 usa só por JS
+(`carousel-item-clone`, `is-fixed`, `nav-overflow-*`, `pointer-event`). O runtime gerado mora em
+`arijs/bootstrap`, pasta `bootstrap-runtime/` (branch `claude/epic-fermi-s50nu8`); os testes
+de lá conferem que a lista é exatamente a que o JS usa.
+
 ## O que a transformação faz
 
 - renomeia classes, `--bs-*` (declarações, `var()`, `@property`) e `@keyframes`

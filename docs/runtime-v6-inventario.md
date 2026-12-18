@@ -1,5 +1,9 @@
 # Runtime JS do Bootstrap 6 — inventário e proposta de desenho
 
+> **Implementado** (2026-12-18) em `arijs/bootstrap`, pasta `bootstrap-runtime/`, branch
+> `claude/epic-fermi-s50nu8`; ver o README de lá e `docs/changelog/2026-12-18-runtime-v6.md`.
+> A data API ficou explícita (`enableDataApi(raiz)`), como na seção 7.
+
 Etapa 1 da tarefa "runtime JS do Bootstrap 6 para a nova arquitetura" (`next/`). Nada do runtime foi
 escrito ainda: este documento lista o que no fonte do Bootstrap depende de nomes, de `document`/`body`
 ou de inserção fora da árvore, e propõe o desenho. Espera aprovação antes da implementação.
