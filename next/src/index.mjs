@@ -357,7 +357,9 @@ export function namesModules(names, manifest) {
 	for (const source of Object.keys(names.classes)) {
 		const id = toIdentifier(source.replace(/--(?=\d)/g, '-n'))
 		if (classIds.has(id))
-			throw new Error(`identificador repetido em names.js: ${id} (.${classIds.get(id)} e .${source})`)
+			throw new Error(
+				`identificador repetido em names.js: ${id} (.${classIds.get(id)} e .${source})`,
+			)
 		classIds.set(id, source)
 		claim(source, id)
 	}
