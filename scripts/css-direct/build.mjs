@@ -14,11 +14,10 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
-
-import { buildContractRegistry } from '../generate-ve-theme/contract-registry.mjs'
 import { emitLiteralStyles, irFamily } from '../generate-ve-literal/emit.mjs'
 import { buildFamilyTable } from '../generate-ve-literal/family-table.mjs'
 import { ALL_THEMES } from '../generate-ve-literal/registry.mjs'
+import { buildContractRegistry } from '../generate-ve-theme/contract-registry.mjs'
 import { createNamer, renderCss } from './backend.mjs'
 
 export async function buildDirect({ themes, out }) {
