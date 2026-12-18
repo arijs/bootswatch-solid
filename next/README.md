@@ -17,6 +17,10 @@ npm run build
 npm run verify
 ```
 
+```bash
+npm run test:utilities
+```
+
 `verify` usa o Playwright/Chromium instalado no ambiente (não está nas dependências).
 
 ## Os dois eixos
@@ -41,8 +45,8 @@ que resultem no mesmo nome final param o build com erro de colisão.
 
 | `scope` | marcação | CSS |
 |---|---|---|
-| `'native'` | a do Bootstrap; só a raiz do tema leva classes | regras dentro de `@scope (.tema) to (.vars)` |
-| `'stamped'` | cada elemento estilizado leva também a classe do tema | `:where(.tema)` em cada composto de cada seletor |
+| `'native'` | a do Bootstrap; só a raiz do tema leva classes | base em `@scope (.vars) to (.vars)`, tema em `@scope (.tema) to (.vars)` |
+| `'stamped'` | cada elemento estilizado leva o carimbo genérico e a classe do tema | `:where(.carimbo)` (base) ou `:where(.tema)` (tema) em cada composto de cada seletor |
 
 Nos dois, a **raiz do tema** é um elemento com a classe do tema **e** a classe
 `vars`:
@@ -65,14 +69,88 @@ Nenhum modo altera a especificidade das regras: `@scope` não soma e `:where()` 
 zero. As tags continuam tags (não há mais classes `el*`).
 
 ```js
-import { createGenerator, namesModule } from './src/index.mjs'
+import { createGenerator, namesModules } from './src/index.mjs'
 
 const gen = createGenerator({ scope: 'native', prefix: 'x-', classHash: meuHash })
-for (const css of fontes.values()) gen.scan(css) // todos os temas que vão conviver
-const { css, scopeClass } = gen.theme('darkly', fontes.get('darkly'))
-const names = gen.names() // { root: { vars, body }, themes, classes, vars, keyframes }
-const { js, dts } = namesModule(names) // export const btn = "…"
+// sources: Map tema → CSS compilado; o primeiro é a referência da base
+const { files, names, manifest, utilities } = gen.build({ sources, sourceAt })
+files.get('base/all.css') // Map caminho → CSS
+namesModules(names, manifest) // Map caminho → conteúdo (names.js, names/<família>.js, .d.ts)
 ```
+
+## Base + tema
+
+Os temas do Bootswatch são quase iguais entre si: mudam os tokens e pouco mais.
+O gerador separa o CSS em duas partes, e cada declaração fica numa só:
+
+- **base** — o que é idêntico em todos os temas do build, com escopo de "qualquer
+  tema". Carregada uma vez, não importa quantos temas a página use.
+- **tema** — só o que aquele tema tem de próprio, num arquivo por tema.
+
+| (variante `scope`, 28 temas) | tamanho | gzip |
+|---|---|---|
+| CSS original de um tema | 524 KB | 61 KB |
+| `base/all.css` | 468 KB | 52 KB |
+| `themes/<tema>.css` | ~100 KB | ~12 KB |
+
+Trocar de tema em runtime é baixar ~12 KB. A soma base + 28 temas cai de 14,5 MB
+para 3,2 MB.
+
+A separação é por **declaração**, não por regra: se um tema muda um token de
+`.card`, só essa declaração vai para os temas. O que a separação altera é a ordem
+relativa entre base e tema dentro de cada `@layer`, e ordem só decide entre regras de
+mesma especificidade que mexem na mesma propriedade do mesmo elemento. Toda
+declaração da base que possa disputar assim com uma de tema é rebaixada para os
+temas (em cadeia); o que sobra na base não depende de vir antes ou depois do tema.
+
+A base é o que os temas **do build** têm em comum: gerar só três temas dá uma base
+maior e temas menores. Por isso base e temas de builds diferentes não se misturam.
+
+## Famílias
+
+A base sai também dividida por **família** = o parcial Sass de origem de cada regra
+(`_card.scss` → `card`, `forms/_check.scss` → `forms/check`), lido do source map que
+vem no pacote do Bootstrap. São 65.
+
+```
+dist/<variante>/
+  base/all.css                 a base inteira
+  base/<família>.css           card.css, forms/check.css, buttons/button.css…
+  base/<grupo>.css             content, layout, forms, buttons, helpers
+  base/utilities/<parte>.css   base, sm, md, lg, xl, 2xl  (idem layout/grid/)
+  themes/<tema>.css
+  names.js, names.d.ts, names.json     todos os nomes
+  names/<família>.js, .d.ts            as classes de cada família
+  manifest.json                famílias, ordem, camadas, classes, tamanhos
+  utilities.json               manifesto dos utilitários
+```
+
+- `base/root.css` (tokens comuns) e o `themes/<tema>.css` são sempre necessários.
+- Todo arquivo começa com a declaração `@layer colors, config, …;`, então a ordem
+  das camadas não depende de qual arquivo carrega primeiro.
+- Entre famílias da **mesma** camada a ordem importa: carregue-as na ordem de
+  `manifest.order` (é a ordem do Bootstrap). O `themes/<tema>.css` pode vir antes ou
+  depois da base.
+
+## Utilitários
+
+São 146 KB da base (2.502 classes); dois terços são as variantes responsivas.
+
+- **Por breakpoint**: `base/utilities/base.css` (47 KB) e um arquivo de ~20 KB por
+  breakpoint. Quem não usa `xl:` e `2xl:` não carrega.
+- **Sob demanda**: `utilities.json` lista cada regra com as classes que a ativam.
+  `emitUtilities` devolve o CSS só das classes usadas, na ordem e no contexto
+  (`@layer`, `@scope`, `@media`) originais:
+
+```js
+import { emitUtilities } from './src/index.mjs'
+
+const { css, unknown } = emitUtilities(manifest, ['p-3', 'md:d-flex']) // ~1 KB
+```
+
+Aceita o nome de origem (`md:d-flex`) ou o final (o que `names.js` exporta). Classe
+que não existe volta em `unknown`. O plugin de build que descobre sozinho as classes
+usadas ainda não existe; `emitUtilities` é a peça que ele vai chamar.
 
 ## Variantes pré-compiladas
 
@@ -83,11 +161,15 @@ const { js, dts } = namesModule(names) // export const btn = "…"
 | escopo | `@scope` nativo | classes carimbadas, **sem** `@scope` |
 | classes | as do Bootstrap (`btn`) | hash (`b3dbs2z`) |
 | custom properties | `--bs-*` | hash (`--b16blqx`) |
-| uso | HTML do Bootstrap dentro de `<div class="bsw-darkly bsw-vars bsw-body">` | `names.js` + a classe do tema em cada elemento |
+| raiz do tema | `bsw-darkly bsw-vars bsw-body` | `stamp darklyTheme vars body` (de `names.js`) |
+| cada elemento | as classes do Bootstrap | `stamp` + a classe do tema + as classes |
 
-Cada pasta traz `<tema>.css` (28 temas: `bootstrap` + 27 do Bootswatch) e
-`names.{json,js,d.ts}`. Os identificadores de `names.js` são os mesmos nas duas
-(`btn`, `mdDrawer`, `darklyTheme`, `vars`, `body`), então trocar de variante é trocar o
+No modo carimbado a base é de todos os temas, então o carimbo dela é genérico
+(`stamp`); as regras do tema continuam presas à classe do tema. Daí as duas classes
+por elemento.
+
+Os identificadores de `names.js` são os mesmos nas duas variantes (`btn`,
+`mdDrawer`, `darklyTheme`, `vars`, `body`), então trocar de variante é trocar o
 caminho do import.
 
 O que `names.js` exporta:
@@ -97,9 +179,12 @@ O que `names.js` exporta:
 | `scope` | `'native'` ou `'stamped'`: modo de escopo do CSS |
 | `themeClasses` | as classes de todos os temas gerados |
 | `vars`, `body` | classes da raiz do tema |
+| `stamp` | carimbo genérico do modo carimbado; `null` no nativo (sai sempre, para o import valer nas duas) |
 | `<tema>Theme` | classe de cada tema (`darklyTheme`) |
 | classes | `btn`, `mdDrawer` (`md:drawer`), `_2xlDrawer` (`2xl:drawer`) |
 | custom properties | `$carouselInterval` (`--bs-carousel-interval`); o `$` não colide com classe |
+
+Os `names/<família>.js` têm só as classes da família, com os mesmos identificadores.
 
 Um identificador que seja palavra reservada do JS ganha `_` no fim (`.switch` →
 `switch_`), como um identificador repetido. Duas custom properties com o mesmo
@@ -120,12 +205,13 @@ de lá conferem que a lista é exatamente a que o JS usa.
 - `[class*=btn-]` e afins casam pelo texto do atributo, que muda com a renomeação:
   viram `:is(.a, .b, …)` com as classes do tema que casavam (mesma especificidade).
   Sem renomeação ficam como estão;
-- `[class]` ("tem alguma classe"), no modo carimbado, vira "tem alguma além do
-  carimbo" (`:not([class="tema"])`);
+- `[class]` ("tem alguma classe"), no modo carimbado, vira "tem alguma além dos
+  carimbos" (`:not([class="carimbo tema"], [class="tema carimbo"])`); essas regras
+  ficam nos temas, porque dependem da classe do tema;
 - **isolamento entre temas aninhados**: custom properties herdam, então um tema
   dentro de outro enxergaria as que só o de fora declara (ex.: `--bs-heading-font-weight`
-  do darkly dentro do bootstrap). Na raiz de cada tema, as vars que os temas
-  registrados com `scan()` declaram e ele não declara na raiz voltam a `initial`
+  do darkly dentro do bootstrap). Na raiz de cada tema, as vars que os outros temas do
+  build declaram e ele não declara na raiz voltam a `initial`
   (em `.tema.vars`)
   — na camada `@layer` mais fraca e com especificidade zero. Desliga com
   `isolate: false`;
@@ -142,6 +228,10 @@ pré-compiladas em todos os temas, duas combinações que só o gerador produz
 (`@scope` + prefixo + hash próprio; carimbado + prefixo) e quatro temas aninhados,
 em que cada bloco tem de sair igual ao seu tema sozinho.
 
+Cada variante passa ainda por um caso com a base carregada família por família (na
+ordem do manifesto) e o tema ANTES dela. `test/utilities.mjs` confere o manifesto
+dos utilitários.
+
 Opções: `--theme=a,b`, `--quick` (3 temas), `--config=<nome>`, `--max=<n>`.
 
 ## Limites conhecidos
@@ -157,7 +247,11 @@ Opções: `--theme=a,b`, `--quick` (3 temas), `--config=<nome>`, `--max=<n>`.
 - `[class*=…]` renomeado só conhece as classes do CSS do tema: uma classe própria
   como `btn-minha` deixa de casar com `[class*=btn-]`.
 - `[class]` no modo carimbado supõe que o elemento sem outras classes tem
-  exatamente `class="<tema>"`.
+  exatamente `class="<carimbo> <tema>"` (em qualquer ordem, um espaço).
+- A análise que decide o que pode ficar na base é uma heurística para propriedades
+  comuns (considera que duas regras podem atingir o mesmo elemento se o sujeito
+  compartilha uma classe ou o radical dela, ou se um dos dois não tem classe). O
+  verificador de estilo computado é a rede de segurança, e cobre só o fixture.
 - Defeito herdado do Bootstrap: `[data-bs-theme=dark] select` casa com qualquer
   ancestral escuro; um bloco claro dentro de um escuro **do mesmo tema** mantém a
   seta escura do `select`. No `@scope` o limite `to (.vars)` corta isso; no
@@ -167,5 +261,6 @@ Opções: `--theme=a,b`, `--quick` (3 temas), `--config=<nome>`, `--max=<n>`.
 
 ## Fora deste protótipo
 
-Divisão do CSS por família de componente, módulos de nomes por família, CLI/plugin
-de build para gerar com prefixo e hash próprios, e o runtime JS do Bootstrap 6.
+O plugin/CLI de build (descobrir as classes usadas e chamar `emitUtilities`; gerar
+com prefixo e hash próprios), o empacotamento da 0.3 alpha e o runtime JS do
+Bootstrap 6.

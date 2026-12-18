@@ -7,11 +7,13 @@
 	"license": "MIT",
 	"scripts": {
 		"build": "node bin/build.mjs",
-		"verify": "node test/verify.mjs"
+		"verify": "node test/verify.mjs",
+		"test:utilities": "node test/utilities.mjs"
 	},
 	"dependencies": {
 		"postcss": "^8.5.20",
-		"postcss-selector-parser": "^7.1.0"
+		"postcss-selector-parser": "^7.1.0",
+		"source-map-js": "^1.2.1"
 	},
 	"devDependencies": {
 		"bootstrap": "6.0.0-alpha.2",
