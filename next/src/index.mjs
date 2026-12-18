@@ -9,16 +9,16 @@
  *   out.files      // Map: 'base/all.css', 'base/card.css', 'themes/darkly.css', …
  *   out.names      // { root: { vars, body }, stamp, themes, classes, vars, keyframes }
  *   out.manifest   // famílias, ordem, tamanhos
- *   out.utilities  // manifesto dos utilitários (ver utilities.mjs)
+ *   out.rules      // { base, themes }: manifesto regra a regra (ver rules.mjs)
  */
 
 import { createNamer, toIdentifier } from './names.mjs'
+import { rulesManifest } from './rules.mjs'
 import { partition, splitFamilies } from './split.mjs'
 import { classNamesOf, declaredVars, keyframeNamesOf, transform } from './transform.mjs'
-import { utilitiesManifest } from './utilities.mjs'
 
 export { defaultHash, toIdentifier } from './names.mjs'
-export { emitUtilities } from './utilities.mjs'
+export { emitRules, resolveUsed } from './rules.mjs'
 
 const ROOT_ONLY = /^(?:\s*(?::root|:host)\s*(?:,|$))+$/
 const RESERVED = new Set(['vars', 'body'])
@@ -172,7 +172,6 @@ export function createGenerator({
 			const bytes = (css) => Buffer.byteLength(css)
 
 			files.set('base/all.css', emitBase(part.base))
-			let utilities = null
 			for (const [family, root] of split.families) {
 				const css = emitBase(root)
 				const file = `base/${family}.css`
@@ -183,8 +182,6 @@ export function createGenerator({
 					layers: layersOf(root),
 					classes: [...classNamesOf(root)].sort(),
 				}
-				if (family === 'utilities')
-					utilities = utilitiesManifest(root, css, (n) => namer.cls(n))
 				const parts = split.parts.get(family)
 				if (!parts) continue
 				manifest.families[family].parts = {}
@@ -215,6 +212,19 @@ export function createGenerator({
 				}
 			}
 
+			// Manifesto regra a regra. As classes que toda marcação tem não contam.
+			const free = [varsClass, stampClass, ...themeClass.values()].filter(Boolean)
+			const rules = {
+				base: rulesManifest(
+					split.order.map((family) => ({
+						family,
+						css: files.get(manifest.families[family].file),
+					})),
+					{ free },
+				),
+				themes: new Map(),
+			}
+
 			for (const [theme, root] of part.themes) {
 				const { imports } = themeHeader.get(theme)
 				const css = emit(root, {
@@ -224,6 +234,7 @@ export function createGenerator({
 					resetVars: isolate ? known : null,
 				})
 				files.set(`themes/${theme}.css`, css)
+				rules.themes.set(theme, rulesManifest([{ css }], { free }))
 				manifest.themes[theme] = { file: `themes/${theme}.css`, bytes: bytes(css), imports }
 			}
 
@@ -249,7 +260,7 @@ export function createGenerator({
 				vars: sorted(namer.maps.var),
 				keyframes: sorted(namer.maps.keyframes),
 			}
-			return { files, names, manifest, utilities, stats: part.stats }
+			return { files, names, manifest, rules, stats: part.stats }
 		},
 	}
 }
@@ -259,7 +270,8 @@ export function createGenerator({
  * em qualquer variante, então trocar de variante é trocar o caminho do import.
  *
  * @returns {Map<string, string>}  caminho → conteúdo: `names.js`, `names.d.ts` (tudo)
- *   e `names/<família>.js|.d.ts` (as classes de cada família)
+ *   `names/<família>.js|.d.ts` (as classes de cada família), `names/elements` e
+ *   `names/vars` (as custom properties)
  */
 export function namesModules(names, manifest) {
 	// Um identificador por nome, decidido uma vez: vale no índice e nas famílias.
@@ -324,6 +336,17 @@ export function namesModules(names, manifest) {
 		...Object.keys(names.classes).map(classEntry),
 	])
 	if (elementEntries.length) put('names/elements', elementEntries)
+	// Custom properties: `import { btnBg } from '…/names/vars'` → `var(${btnBg})`.
+	const varIds = new Set()
+	put(
+		'names/vars',
+		Object.entries(names.vars).map(([source, value]) => {
+			let id = toIdentifier(source.replace(/^--(?:bs-)?/, ''))
+			while (varIds.has(id)) id += '_'
+			varIds.add(id)
+			return [id, value, `\`${source}\``]
+		}),
+	)
 	for (const [family, { classes }] of Object.entries(manifest.families))
 		if (classes.length) put(`names/${family}`, classes.map(classEntry))
 	return out

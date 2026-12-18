@@ -18,7 +18,7 @@ npm run verify
 ```
 
 ```bash
-npm run test:utilities
+npm run test:rules
 ```
 
 `verify` usa o Playwright/Chromium instalado no ambiente (não está nas dependências).
@@ -97,9 +97,10 @@ import { createGenerator, namesModules } from './src/index.mjs'
 
 const gen = createGenerator({ scope: 'native', prefix: 'x-', classHash: meuHash })
 // sources: Map tema → CSS compilado; o primeiro é a referência da base
-const { files, names, manifest, utilities } = gen.build({ sources, sourceAt })
+const { files, names, manifest, rules } = gen.build({ sources, sourceAt })
 files.get('base/all.css') // Map caminho → CSS
 namesModules(names, manifest) // Map caminho → conteúdo (names.js, names/<família>.js, .d.ts)
+rules.base // manifesto regra a regra da base; rules.themes.get('darkly'), o do tema
 ```
 
 ## Base + tema
@@ -146,7 +147,9 @@ dist/<variante>/
   names.js, names.d.ts, names.json     todos os nomes
   names/<família>.js, .d.ts            as classes de cada família
   manifest.json                famílias, ordem, camadas, classes, tamanhos
-  utilities.json               manifesto dos utilitários
+  names/elements.js, names/vars.js     classes de elemento; custom properties
+  rules/base.json              cada regra da base e as classes de que precisa
+  rules/themes/<tema>.json     o mesmo, para o que é próprio do tema
 ```
 
 - `base/root.css` (tokens comuns) e o `themes/<tema>.css` são sempre necessários.
@@ -162,19 +165,48 @@ São 146 KB da base (2.502 classes); dois terços são as variantes responsivas.
 
 - **Por breakpoint**: `base/utilities/base.css` (47 KB) e um arquivo de ~20 KB por
   breakpoint. Quem não usa `xl:` e `2xl:` não carrega.
-- **Sob demanda**: `utilities.json` lista cada regra com as classes que a ativam.
-  `emitUtilities` devolve o CSS só das classes usadas, na ordem e no contexto
-  (`@layer`, `@scope`, `@media`) originais:
+- **Sob demanda**: ver "CSS enxuto", abaixo (vale para a base inteira, não só para
+  os utilitários).
+
+## CSS enxuto
+
+`rules/base.json` e `rules/themes/<tema>.json` listam cada regra com as classes de
+que ela precisa para casar com algum elemento. `emitRules` devolve o CSS só das
+regras que as classes usadas podem ativar, na ordem e no contexto (`@layer`,
+`@scope`, `@media`) originais:
 
 ```js
-import { emitUtilities } from './src/index.mjs'
+import { emitRules, resolveUsed } from './src/index.mjs'
 
-const { css, unknown } = emitUtilities(manifest, ['p-3', 'md:d-flex']) // ~1 KB
+// nomes de origem, classes de elemento (`el-button`), `body`, ou já os nomes finais
+const { used, unknown } = resolveUsed(names, ['btn-solid', 'theme-primary', 'el-button', 'md:d-flex'])
+const theme = emitRules(rules.themes.get('darkly'), used)
+const base = emitRules(rules.base, used, { references: theme.css })
+emitRules(rules.base, used, { families: ['utilities'] }) // só uma família
 ```
 
-Aceita o nome de origem (`md:d-flex`) ou o final (o que `names.js` exporta). Classe
-que não existe volta em `unknown`. O plugin de build que descobre sozinho as classes
-usadas ainda não existe; `emitUtilities` é a peça que ele vai chamar.
+A conta é conservadora — a regra só sai quando nenhum dos seus seletores pode casar:
+
+| seletor | precisa de |
+| --- | --- |
+| `.a.b .c` | a, b e c |
+| `.a:is(.b, .c)` | a e (b ou c) |
+| `.a:not(.b)` | a |
+| `[class="x y"]` | x e y |
+
+O carimbo, `vars` e as classes de tema não contam (toda marcação tem). `@keyframes`
+e `@property` ficam quando alguma regra que ficou cita o nome (`references` passa o
+CSS do tema, que também pode citar os da base). A regra sai inteira: uma lista de
+seletores em que só um está em uso leva os outros junto. As custom properties da
+raiz não são enxugadas.
+
+No fixture do teste (a marcação de todos os componentes, build de 3 temas): base de 533 KB para
+106 KB, tema de 51 KB para 30 KB (`hashed`, darkly). Com 7 nomes, 27 KB; sem classe
+nenhuma sobram 21 KB (variáveis, `@font-face`).
+
+`names/vars.js` exporta as custom properties pelo nome de origem sem o prefixo
+(`btnBg` → `--bs-btn-bg`, ou o hash), para escrever `var(${btnBg})` sem depender da
+variante.
 
 ## Variantes pré-compiladas
 
@@ -230,8 +262,9 @@ pré-compiladas em todos os temas, duas combinações que só o gerador produz
 em que cada bloco tem de sair igual ao seu tema sozinho.
 
 Cada variante passa ainda por um caso com a base carregada família por família (na
-ordem do manifesto) e o tema ANTES dela. `test/utilities.mjs` confere o manifesto
-dos utilitários.
+ordem do manifesto) e o tema ANTES dela, e por outro com o CSS enxuto (só as regras
+das classes do fixture), que tem de estilizar igual ao inteiro. `test/rules.mjs`
+confere a estrutura do manifesto: emitir com todas as classes reproduz cada arquivo.
 
 Opções: `--theme=a,b`, `--quick` (3 temas), `--config=<nome>`, `--max=<n>`.
 

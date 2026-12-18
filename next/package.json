@@ -8,7 +8,7 @@
 	"scripts": {
 		"build": "node bin/build.mjs",
 		"verify": "node test/verify.mjs",
-		"test:utilities": "node test/utilities.mjs"
+		"test:rules": "node test/rules.mjs"
 	},
 	"dependencies": {
 		"postcss": "^8.5.20",

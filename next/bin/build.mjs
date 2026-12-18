@@ -14,7 +14,8 @@
  *   themes/<tema>.css          só o que o tema tem de próprio
  *   names.{json,js,d.ts}       todos os nomes;  names/<família>.{js,d.ts}
  *   manifest.json              famílias, ordem de carga, tamanhos
- *   utilities.json             cada utilitário e suas regras (emissão sob demanda)
+ *   rules/base.json            cada regra da base e as classes de que precisa
+ *   rules/themes/<tema>.json   o mesmo, para o que é próprio do tema
  *
  *   node bin/build.mjs [--theme=darkly,flatly] [--out=dist]
  */
@@ -105,7 +106,9 @@ async function main() {
 			await write(file, content)
 		await write('names.json', `${JSON.stringify(built.names, null, '\t')}\n`)
 		await write('manifest.json', `${JSON.stringify(built.manifest, null, '\t')}\n`)
-		if (built.utilities) await write('utilities.json', `${JSON.stringify(built.utilities)}\n`)
+		await write('rules/base.json', `${JSON.stringify(built.rules.base)}\n`)
+		for (const [theme, rules] of built.rules.themes)
+			await write(`rules/themes/${theme}.json`, `${JSON.stringify(rules)}\n`)
 
 		const base = Buffer.byteLength(built.files.get('base/all.css'))
 		const themeBytes = Object.values(built.manifest.themes).map((t) => t.bytes)

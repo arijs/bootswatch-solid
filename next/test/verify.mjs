@@ -20,7 +20,7 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
 import { listThemes, loadSources, sourceLocator, VARIANTS } from '../bin/build.mjs'
-import { createGenerator } from '../src/index.mjs'
+import { createGenerator, emitRules, resolveUsed } from '../src/index.mjs'
 
 const { chromium } = createRequire(import.meta.url)('playwright')
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -178,7 +178,7 @@ for (const [name, options] of Object.entries(CONFIGS)) {
 		preset && !args.includes('--quick') ? themes : EXTRA_THEMES.filter((t) => sources.has(t))
 	// A base é o que os temas DESTE build têm em comum.
 	const subset = new Map([...sources].filter(([t]) => list.includes(t)))
-	const { files, names, manifest } = createGenerator(options).build({
+	const { files, names, manifest, rules } = createGenerator(options).build({
 		sources: subset,
 		sourceAt: await sourceLocator(subset),
 	})
@@ -238,6 +238,44 @@ for (const [name, options] of Object.entries(CONFIGS)) {
 		report(
 			`${name} · ${theme} · dark · por família, tema primeiro`,
 			diff(await referenceOf(theme, 'dark'), got),
+		)
+	}
+
+	// CSS enxuto: só as regras das classes que a marcação usa (base e tema), tem de
+	// estilizar igual ao CSS inteiro.
+	{
+		const theme = list.includes('darkly') ? 'darkly' : list[0]
+		const { scopeClass } = built.get(theme)
+		const inUse = new Set(['body', 'el-div'])
+		for (const [, value] of fixture.matchAll(/\sclass="([^"]*)"/g))
+			for (const cls of value.split(/\s+/).filter(Boolean)) inUse.add(cls)
+		if (names.explicit)
+			for (const [, tag] of fixture.matchAll(/<([a-z][a-z0-9]*)/g))
+				if (tag in names.elements) inUse.add(`el-${tag}`)
+		const { used } = resolveUsed(names, inUse)
+		const lean = emitRules(rules.themes.get(theme), used)
+		const leanBase = emitRules(rules.base, used, { references: lean.css })
+		for (const mode of MODES) {
+			const root = `<div id="root" class="${scopeClass} ${names.root.vars} ${names.root.body}" data-stamp="${scopeClass}" data-bs-theme="${mode}">${fixture}</div>`
+			await page.setContent(
+				page_([leanBase.css, lean.css], `<body style="margin:0">${root}</body>`),
+				{ waitUntil: 'load' },
+			)
+			await page.evaluate(applyNames, { selector: '#root', classes: names.classes, ...marks })
+			const got = await page.evaluate(collect, {
+				selector: '#root',
+				keyframes: names.keyframes,
+				vars: names.vars,
+			})
+			checked += got.length
+			report(
+				`${name} · ${theme} · ${mode} · enxuto (${leanBase.rules} de ${leanBase.total} regras da base)`,
+				diff(await referenceOf(theme, mode), got),
+			)
+		}
+		const kb = (css) => `${(Buffer.byteLength(css) / 1024).toFixed(0)} KB`
+		console.log(
+			`${name}: enxuto ${kb(leanBase.css)} + ${kb(lean.css)} (inteiro ${kb(base)} + ${kb(built.get(theme).css)})`,
 		)
 	}
 
