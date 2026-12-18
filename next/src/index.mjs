@@ -62,6 +62,11 @@ export function createGenerator({
 	 * `false` mantém os seletores de tag do Bootstrap.
 	 */
 	explicit = true,
+	/**
+	 * Classes que nenhum CSS declara mas que precisam de nome final (as que o runtime JS
+	 * usa só por JS, como `carousel-item-clone`). Entram em `names.classes`.
+	 */
+	extraClasses = [],
 } = {}) {
 	if (scope !== 'native' && scope !== 'stamped')
 		throw new Error(`scope deve ser 'native' ou 'stamped' (veio ${JSON.stringify(scope)})`)
@@ -241,7 +246,8 @@ export function createGenerator({
 			const sorted = (map) =>
 				Object.fromEntries([...map].sort(([a], [b]) => (a < b ? -1 : 1)))
 			const classes = {}
-			for (const name of [...classNames].sort()) classes[name] = namer.cls(name)
+			for (const name of [...new Set([...classNames, ...extraClasses])].sort())
+				classes[name] = namer.cls(name)
 			// Classes de elemento criadas pela transformação (`el-button`…).
 			const elements = {}
 			for (const [source, final] of [...namer.maps.class].sort(([a], [b]) =>
@@ -266,6 +272,20 @@ export function createGenerator({
 }
 
 /**
+ * Palavras reservadas de um módulo ES (código estrito): não valem como nome de
+ * `export const`. Uma classe cujo identificador cai aqui ganha `_` no fim
+ * (`.switch` → `switch_`), como um identificador repetido.
+ */
+export const RESERVED_WORDS = new Set(
+	(
+		'await break case catch class const continue debugger default delete do else enum ' +
+		'export extends false finally for function if implements import in instanceof ' +
+		'interface let new null package private protected public return static super ' +
+		'switch this throw true try typeof var void while with yield arguments eval'
+	).split(' '),
+)
+
+/**
  * Módulos ES dos nomes: `export const btn = "…"`. Os identificadores são os mesmos
  * em qualquer variante, então trocar de variante é trocar o caminho do import.
  *
@@ -277,13 +297,27 @@ export function namesModules(names, manifest) {
 	// Um identificador por nome, decidido uma vez: vale no índice e nas famílias.
 	const ids = new Map()
 	const taken = new Set()
-	const claim = (key, id) => {
-		let unique = id
+	const claim = (key, id, { strict = false } = {}) => {
+		let unique = RESERVED_WORDS.has(id) ? `${id}_` : id
+		if (strict && taken.has(unique))
+			throw new Error(`identificador repetido em names.js: ${unique} (${key})`)
 		while (taken.has(unique)) unique += '_'
 		taken.add(unique)
 		ids.set(key, unique)
 	}
 	const fixed = [
+		[
+			'scope',
+			names.scope,
+			'Modo de escopo do CSS: `native` (`@scope`) ou `stamped` (classe do tema em cada elemento).',
+			"'native' | 'stamped'",
+		],
+		[
+			'themeClasses',
+			Object.values(names.themes),
+			'Classes de todos os temas gerados.',
+			'readonly string[]',
+		],
 		[
 			'vars',
 			names.root.vars,
@@ -295,21 +329,27 @@ export function namesModules(names, manifest) {
 			'Estilos de `html`/`body` (fundo, cor, tipografia); opcional na raiz do tema.',
 		],
 	]
-	if (names.stamp)
-		fixed.push([
-			'stamp',
-			names.stamp,
-			'Carimbo genérico: marca o elemento como estilizado pelo pacote.',
-		])
-	for (const [id] of fixed) claim(`!${id}`, id)
+	// `stamp` sai sempre (nulo sem carimbo: nativo com `explicit: false`), para um import
+	// nomeado valer em qualquer variante.
+	fixed.push([
+		'stamp',
+		names.stamp ?? null,
+		'Carimbo genérico: marca o elemento como estilizado pelo pacote. Nulo no modo nativo sem `explicit`.',
+		'string | null',
+	])
+	for (const [id] of fixed) claim(`!${id}`, id, { strict: true })
 	for (const theme of Object.keys(names.themes))
 		claim(`!theme:${theme}`, `${toIdentifier(theme)}Theme`)
 	for (const tag of Object.keys(names.elements)) claim(`!el:${tag}`, toIdentifier(`el-${tag}`))
 	for (const source of Object.keys(names.classes)) claim(source, toIdentifier(source))
+	// Custom properties: `--bs-carousel-interval` → `$carouselInterval`. O `$` não sai de
+	// `toIdentifier`, então não colide com classe; colisão entre vars é erro.
+	for (const source of Object.keys(names.vars))
+		claim(`--${source}`, `$${toIdentifier(source.replace(/^--bs-/, ''))}`, { strict: true })
 
 	const module = (entries) => ({
 		js: `${entries.map(([id, value]) => `export const ${id} = ${JSON.stringify(value)}`).join('\n')}\n`,
-		dts: `${entries.map(([id, , doc]) => `/** ${doc} */\nexport declare const ${id}: string`).join('\n')}\n`,
+		dts: `${entries.map(([id, , doc, type = 'string']) => `/** ${doc} */\nexport declare const ${id}: ${type}`).join('\n')}\n`,
 	})
 	const classEntry = (source) => [ids.get(source), names.classes[source], `\`.${source}\``]
 
@@ -334,6 +374,11 @@ export function namesModules(names, manifest) {
 		]),
 		...elementEntries,
 		...Object.keys(names.classes).map(classEntry),
+		...Object.entries(names.vars).map(([source, name]) => [
+			ids.get(`--${source}`),
+			name,
+			`\`${source}\``,
+		]),
 	])
 	if (elementEntries.length) put('names/elements', elementEntries)
 	// Custom properties: `import { btnBg } from '…/names/vars'` → `var(${btnBg})`.

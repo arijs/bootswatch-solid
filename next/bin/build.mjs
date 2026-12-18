@@ -36,6 +36,23 @@ export const VARIANTS = {
 	hashed: { scope: 'stamped', classHash: true, varHash: true, varPrefix: '' },
 }
 
+/**
+ * Classes que o runtime JS do Bootstrap 6 usa e que nenhum CSS declara (ganchos de
+ * estado e marcação do usuário). Precisam de nome final para o runtime funcionar com
+ * prefixo/hash. A lista sai do transformador do runtime
+ * (`arijs/bootstrap`, `bootstrap-runtime/gen/js-only-classes.json`), que confere que ela
+ * está completa.
+ */
+export const RUNTIME_CLASSES = [
+	'carousel-item-clone',
+	'is-fixed',
+	'nav-overflow-keep',
+	'nav-overflow-menu',
+	'nav-overflow-text',
+	'nav-overflow-toggle',
+	'pointer-event',
+]
+
 const MODULES = path.resolve(HERE, '..', 'node_modules')
 const BOOTSWATCH_DIST = path.join(MODULES, 'bootswatch', 'dist')
 
@@ -90,7 +107,10 @@ async function main() {
 
 	for (const [variant, options] of Object.entries(VARIANTS)) {
 		const t0 = performance.now()
-		const built = createGenerator(options).build({ sources, sourceAt })
+		const built = createGenerator({ ...options, extraClasses: RUNTIME_CLASSES }).build({
+			sources,
+			sourceAt,
+		})
 		const dir = path.join(out, variant)
 		const write = async (file, content) => {
 			const target = path.join(dir, file)
