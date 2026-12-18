@@ -1,0 +1,20 @@
+{
+	"name": "@arijs/bootswatch-next",
+	"version": "0.3.0-alpha.0",
+	"private": true,
+	"description": "Protótipo do gerador de CSS do Bootswatch 6: variantes @scope e classes carimbadas, com prefixo e hash configuráveis.",
+	"type": "module",
+	"license": "MIT",
+	"scripts": {
+		"build": "node bin/build.mjs",
+		"verify": "node test/verify.mjs"
+	},
+	"dependencies": {
+		"postcss": "^8.5.20",
+		"postcss-selector-parser": "^7.1.0"
+	},
+	"devDependencies": {
+		"bootstrap": "6.0.0-alpha.2",
+		"bootswatch": "6.0.0-alpha.2"
+	}
+}

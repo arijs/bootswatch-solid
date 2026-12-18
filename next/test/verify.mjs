@@ -1,0 +1,239 @@
+#!/usr/bin/env node
+/**
+ * Verifica no Chromium que o CSS gerado estiliza igual ao Bootstrap/Bootswatch
+ * original: mesma marcação, e o estilo COMPUTADO de cada elemento (e dos seus
+ * `::before`/`::after`) tem de ser idêntico, propriedade por propriedade.
+ *
+ *   original   <body> com o bootstrap.css do tema
+ *   gerado     <div class="raiz tema"> com o CSS gerado; classes trocadas pelo mapa
+ *              de nomes; no modo `stamped`, a classe do tema em cada elemento
+ *
+ * Roda em claro e escuro (`data-bs-theme`), e por fim confere temas aninhados.
+ *
+ *   node test/verify.mjs [--theme=darkly,flatly] [--quick]
+ */
+
+import { readFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import process from 'node:process'
+import { fileURLToPath } from 'node:url'
+
+import { listThemes, themeCssPath, VARIANTS } from '../bin/build.mjs'
+import { createGenerator } from '../src/index.mjs'
+
+const { chromium } = createRequire(import.meta.url)('playwright')
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const args = process.argv.slice(2)
+const arg = (k) => args.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3)
+
+/** Função de hash "do usuário", para exercitar a opção: reversível, logo sem colisões. */
+const customHash = (name, { kind }) =>
+	`${kind[0]}_${name.replace(/[^a-z0-9]/gi, (c) => `_${c.charCodeAt(0).toString(16)}`)}`
+
+const CONFIGS = {
+	...VARIANTS,
+	// Combinações que só o gerador produz (não saem pré-compiladas).
+	'scope+prefixo+hash próprio': { scope: 'native', prefix: 'x-', classHash: customHash },
+	'carimbado+prefixo': { scope: 'stamped', prefix: 'x-', varPrefix: 'x-' },
+}
+const EXTRA_THEMES = ['bootstrap', 'darkly', 'sketchy']
+const MODES = ['light', 'dark']
+
+// Sem rede no teste: as fontes da web ficam de fora dos dois lados.
+const offline = (css) => css.replace(/@import url\([^)]*\);?/g, '')
+const fixture = await readFile(path.join(HERE, 'fixture.html'), 'utf8')
+
+const page_ = (css, body, htmlAttrs = '') =>
+	`<!doctype html><html ${htmlAttrs}><head><meta charset="utf-8"><style>${offline(css)}</style></head>${body}</html>`
+
+/** Roda na página: estilo computado de cada elemento do contêiner. */
+function collect({ selector, index = 0, own = null, keyframes, vars }) {
+	const back = new Map(Object.entries(keyframes).map(([from, to]) => [to, from]))
+	const varBack = new Map(Object.entries(vars).map(([from, to]) => [to, from]))
+	const snapshot = (el, pseudo) => {
+		const cs = getComputedStyle(el, pseudo)
+		const out = {}
+		for (const prop of cs) {
+			let value = cs.getPropertyValue(prop)
+			if (prop === 'animation-name' || prop.startsWith('--'))
+				value = value.replace(/[^,\s]+/g, (n) => back.get(n) ?? n)
+			// O Chromium lista também as custom properties: compara pelo nome de origem.
+			out[varBack.get(prop) ?? prop] = value
+		}
+		return out
+	}
+	// Tira o tempo da comparação: transições no fim, animações paradas no início.
+	for (const animation of document.getAnimations()) {
+		if (animation instanceof CSSTransition) animation.finish()
+		else {
+			animation.pause()
+			animation.currentTime = 0
+		}
+	}
+	const container = document.querySelectorAll(selector)[index]
+	// `own`: só os elementos cujo ancestral mais próximo com esse seletor é o contêiner.
+	const mine = (el) => !own || el.parentElement.closest(own) === container
+	return [...container.querySelectorAll('*')].filter(mine).map((el) => ({
+		tag: el.tagName.toLowerCase(),
+		styles: [snapshot(el, null), snapshot(el, '::before'), snapshot(el, '::after')],
+	}))
+}
+
+/** Roda na página: aplica o mapa de nomes (e o carimbo do tema) à marcação. */
+function applyNames({ selector, classes, stamp }) {
+	const unknown = new Set()
+	for (const root of document.querySelectorAll(selector)) {
+		const theme = root.dataset.stamp
+		for (const el of root.querySelectorAll('*')) {
+			if (el.closest('[data-stamp]') !== root) continue
+			for (const cls of [...el.classList]) {
+				if (cls in classes) el.classList.replace(cls, classes[cls])
+				else unknown.add(cls)
+			}
+			if (stamp) el.classList.add(theme)
+		}
+	}
+	return [...unknown]
+}
+
+// Posição usada de elementos posicionados: depende de onde o bloco cai na página.
+const POSITIONAL = /^(top|bottom|left|right|inset-.*)$/
+
+function diff(a, b, { positional = true } = {}) {
+	const out = []
+	if (a.length !== b.length) return [`contagem de elementos: ${a.length} × ${b.length}`]
+	for (let i = 0; i < a.length; i++) {
+		a[i].styles.forEach((style, k) => {
+			for (const prop of Object.keys(style)) {
+				const other = b[i].styles[k][prop]
+				if (!positional && POSITIONAL.test(prop)) continue
+				if (style[prop] !== other)
+					out.push(
+						`#${i} <${a[i].tag}>${['', '::before', '::after'][k]} ${prop}: ${style[prop]} × ${other}`,
+					)
+			}
+		})
+	}
+	return out
+}
+
+const themes = arg('theme')?.split(',') ?? (await listThemes())
+const browser = await chromium.launch()
+const page = await browser.newPage({ viewport: { width: 1000, height: 800 } })
+page.on('crash', () => console.log('!! a página caiu'))
+page.on('framenavigated', (f) => f.url() !== 'about:blank' && console.log('!! navegou', f.url()))
+const sources = new Map()
+for (const theme of new Set([...themes, ...EXTRA_THEMES]))
+	sources.set(theme, await readFile(themeCssPath(theme), 'utf8'))
+
+// Referência: Bootstrap/Bootswatch original, por tema e modo.
+const reference = new Map()
+async function referenceOf(theme, mode) {
+	const key = `${theme}/${mode}`
+	if (!reference.has(key)) {
+		await page.setContent(
+			page_(sources.get(theme), `<body>${fixture}</body>`, `data-bs-theme="${mode}"`),
+		)
+		reference.set(
+			key,
+			await page.evaluate(collect, { selector: 'body', keyframes: {}, vars: {} }),
+		)
+	}
+	return reference.get(key)
+}
+
+let failures = 0
+let checked = 0
+const report = (label, problems) => {
+	if (problems.length === 0) return
+	failures++
+	console.log(`✘ ${label}: ${problems.length} diferença(s)`)
+	for (const p of problems.slice(0, Number(arg('max') ?? 6))) console.log(`    ${p}`)
+}
+
+for (const [name, options] of Object.entries(CONFIGS)) {
+	if (arg('config') && arg('config') !== name) continue
+	const preset = name in VARIANTS
+	const list =
+		preset && !args.includes('--quick') ? themes : EXTRA_THEMES.filter((t) => sources.has(t))
+	const gen = createGenerator(options)
+	for (const css of sources.values()) gen.scan(css)
+	const built = new Map(list.map((t) => [t, gen.theme(t, sources.get(t))]))
+	const names = gen.names()
+	const stamp = options.scope === 'stamped'
+	let elements = 0
+
+	for (const theme of list) {
+		const { css, scopeClass } = built.get(theme)
+		for (const mode of MODES) {
+			const root = `<div id="root" class="${names.root} ${scopeClass}" data-stamp="${scopeClass}" data-bs-theme="${mode}">${fixture}</div>`
+			await page.setContent(page_(css, `<body style="margin:0">${root}</body>`), {
+				waitUntil: 'load',
+			})
+			const unknown = await page.evaluate(applyNames, {
+				selector: '#root',
+				classes: names.classes,
+				stamp,
+			})
+			if (unknown.length) report(`${name} ${theme}: classes do fixture fora do CSS`, unknown)
+			const got = await page.evaluate(collect, {
+				selector: '#root',
+				keyframes: names.keyframes,
+				vars: names.vars,
+			})
+			const want = await referenceOf(theme, mode)
+			elements = got.length
+			checked += got.length
+			report(`${name} · ${theme} · ${mode}`, diff(want, got))
+		}
+	}
+
+	// Temas aninhados: cada bloco tem de sair igual ao seu tema sozinho.
+	const nest = [
+		// O mesmo tema duas vezes, claro por fora e escuro por dentro. (O inverso
+		// herda um defeito do Bootstrap: `[data-bs-theme=dark] select` casa com
+		// qualquer ancestral escuro, mesmo com um bloco claro no meio.)
+		['darkly', 'light'],
+		['bootstrap', 'dark'],
+		['sketchy', 'light'],
+		['darkly', 'dark'],
+	].filter(([t]) => built.has(t))
+	const block = ([theme, mode], inner) => {
+		const cls = built.get(theme).scopeClass
+		return `<div class="${names.root} ${cls} nest" data-stamp="${cls}" data-bs-theme="${mode}">${fixture}${inner}</div>`
+	}
+	const html = nest.reduceRight((inner, level) => block(level, inner), '')
+	const css = [...new Set(nest.map(([t]) => t))].map((t) => built.get(t).css).join('\n')
+	await page.setContent(page_(css, `<body style="margin:0">${html}</body>`), {
+		waitUntil: 'load',
+	})
+	await page.evaluate(applyNames, { selector: '.nest', classes: names.classes, stamp })
+	for (let level = 0; level < nest.length; level++) {
+		const [theme, mode] = nest[level]
+		// Um nível por vez: o estilo computado de todos de uma vez é grande demais.
+		const got = (
+			await page.evaluate(collect, {
+				selector: '.nest',
+				index: level,
+				own: '.nest',
+				keyframes: names.keyframes,
+				vars: names.vars,
+			})
+		).slice(0, elements)
+		checked += got.length
+		report(
+			`${name} · aninhado nível ${level + 1} (${theme} ${mode})`,
+			diff(await referenceOf(theme, mode), got, { positional: false }),
+		)
+	}
+	console.log(
+		`${name}: ${list.length} tema(s) × ${MODES.length} modos + ${nest.length} níveis aninhados`,
+	)
+}
+
+await browser.close()
+console.log(
+	`\n${checked} elementos conferidos (cada um com ::before e ::after) — ${failures} caso(s) com diferença`,
+)
+process.exit(failures ? 1 : 0)

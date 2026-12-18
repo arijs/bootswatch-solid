@@ -3,6 +3,7 @@
 		"includes": [
 			"{src,ve-project2}/**/*.{ts,tsx}",
 			"scripts/**/*.{js,mjs}",
+			"next/{src,bin,test}/**/*.mjs",
 			"biome.json",
 			"!ve-project2/src/themes",
 			"!ve-project2/src/theme-contract/_public-vars.css.ts"
