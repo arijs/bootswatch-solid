@@ -88,3 +88,31 @@ No v6 as variáveis saem de `names.js`/`names/vars.js` como o NOME (`$linkColor`
 - Estados via JS (dialog aberto, menu, drawer da navbar) dependem do runtime JS do v6.
 - Seletores de tag: todo `<button>`, `<a>`, `<input>`, `<h1>`… estilizado precisa da classe de
   elemento (`elButton`…). O 0.2.x já funcionava assim; os nomes `el*` continuam.
+
+## Os itens "decidir", caso a caso no DDSOFT
+
+Levantado em `ddsoft-online/frontend/src` (commit `f64d3a5`), procurando cada `C.<nome>`.
+São 85 usos; quase todos passam por um componente central ou repetem o mesmo padrão.
+
+| nome | usos | onde | proposta | pendente |
+|---|---|---|---|---|
+| `fs2`, `fs3`, `fs5`, `fs6` | 4, 4, 9, 1 | valores em destaque (Cobranças, Backup, portal) | `fs-2xl`, `fs-xl`, `fs-lg`, `fs-md`: mesmos tamanhos máximos (2 / 1,75 / 1,25 / 1 rem) | nada |
+| `display4` | 1 | o "404" de `NotFound.tsx` | `fs-5xl` (3–4 rem; o v5 era 3,5 rem) | nada |
+| `modalDialogCentered` | 1 | `components/Modal.tsx` | tirar: o `.dialog` do v6 tem `margin: auto`, já centraliza | conferir no navegador |
+| `cardTitle`, `cardText` | 2, 1 | `components/Card.tsx` e um `<h5>` em `PlataformaSql.tsx` | `mb-2` no título; `cardText` sai (só zerava a margem do último filho) | conferir no navegador |
+| `btnDark` | 1 | só a entrada `dark` do mapa em `components/Button.tsx`; nenhuma tela usa | tirar a variante | nada |
+| `btnLight` | 40 | sempre o mesmo papel: ação secundária discreta (Subir/Descer, Alterar, Remover, links de navegação) | uma troca só: `btn-subtle` + `theme-secondary` | escolha visual, uma vez: `btn-subtle` ou `btn-text` |
+| `dropdownToggle` | 3 | `layout/Dropdown.tsx`, `BotaoGerarSenha.tsx`, `Cobrancas.tsx` | o v6 não desenha a seta; pôr a seta na marcação, dentro de `Dropdown.tsx` | qual seta (caractere ou ícone) |
+| `dropdownToggleSplit` | 2 | `BotaoGerarSenha.tsx`, `RegistroDeCampo.tsx` | a classe `menu-toggle-split` existe no v6 só como gancho do `input-group`; resolver junto com a seta | depende do runtime JS do menu |
+| `varBsPrimary`, `…Secondary`, `…Success`, `…Danger`, `…Warning`, `…Info` | 12 | 6 são os apelidos `--app-<cor>` de `ThemeProvider.tsx`; os outros 6 são cor de barra/indicador em `Backup.tsx` e `PlataformaCadastros.tsx` | `--bs-<cor>-base`: é a cor única da paleta, como era o `--bs-<cor>` | conferir texto no modo escuro (ver abaixo) |
+| `varBsBodyColor` | 3 | apelido `--app-body-color` e dois `style` | `--bs-fg-body` | nada |
+| `varBsSecondaryColor` | 1 | apelido `--app-secondary-color` (5 usos, todos `color`) | `--bs-fg-2` | conferir o tom |
+
+Sobre as cores: o CSS do app usa `--app-primary` 23 vezes como fundo, 19 como cor de texto e
+24 como borda/contorno/sombra; `--app-danger`, 20 como texto e 10 como fundo. No v6, `-base` é
+a mesma cor em claro e escuro, e `-fg` é a versão para texto, que muda com o modo. Trocar tudo
+por `-base` reproduz o que há hoje; separar texto (`-fg`) de fundo (`-base`) é melhoria e pode
+ficar para depois.
+
+Resultado: sobram duas escolhas visuais (`btnLight` e a seta do menu) e três conferências no
+navegador. O resto é troca mecânica.
