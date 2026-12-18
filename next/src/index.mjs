@@ -18,6 +18,7 @@ import { partition, splitFamilies } from './split.mjs'
 import { classNamesOf, declaredVars, keyframeNamesOf, transform } from './transform.mjs'
 
 export { defaultHash, toIdentifier } from './names.mjs'
+export { createPurger } from './purge.mjs'
 export { emitRules, resolveUsed } from './rules.mjs'
 
 const ROOT_ONLY = /^(?:\s*(?::root|:host)\s*(?:,|$))+$/

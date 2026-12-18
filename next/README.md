@@ -21,6 +21,10 @@ npm run verify
 npm run test:rules
 ```
 
+```bash
+(cd example && npm install) && npm run test:plugin
+```
+
 `verify` usa o Playwright/Chromium instalado no ambiente (não está nas dependências).
 
 ## Os dois eixos
@@ -208,6 +212,60 @@ nenhuma sobram 21 KB (variáveis, `@font-face`).
 `names.js` (`$btnBg` → `--bs-btn-bg`, ou o hash), para escrever `var(${$btnBg})` sem
 depender da variante nem importar as classes.
 
+## Plugin Vite
+
+```js
+// vite.config
+import { bootswatch } from '@arijs/bootswatch-next/vite'
+plugins: [bootswatch({ variant: 'hashed' })] // ou { names: <names.json do seu build> }
+```
+
+O app importa os nomes e o CSS direto do pacote:
+
+```js
+import '@arijs/bootswatch-next/hashed/base/all.css'
+import { btnSolid, elButton } from '@arijs/bootswatch-next/hashed/names.js'
+const css = () => import('@arijs/bootswatch-next/hashed/themes/darkly.css') // um CSS por tema
+```
+
+No build, o plugin procura nos chunks JS e no HTML finais os nomes do pacote que
+sobraram do tree-shaking (o import é o sinal de uso) e tira de cada CSS do bundle as
+regras do pacote que essas classes não podem ativar (`createPurger`, em
+`src/purge.mjs`; mesma conta do "CSS enxuto", e aqui o seletor que não casa sai da
+lista). CSS do app não é tocado. O arquivo enxuto ganha o hash do próprio conteúdo no
+nome. Em `vite dev` o plugin não faz nada.
+
+- `safelist: ['md:d-flex']` para classe montada em tempo de execução.
+- `import * as C from '…/names.js'` com acesso estático (`C.btn`) é enxugado
+  normalmente; com acesso dinâmico (`C[nome]`) todos os nomes ficam no bundle e nada
+  é enxugado.
+- Com nomes sem hash (variante `scope`), uma palavra comum no código (`row`, `card`)
+  conta como classe em uso: enxuga menos, nunca de mais.
+
+## Solid
+
+`@arijs/bootswatch-next/solid` é só o elo reativo, sem componentes de UI:
+
+```jsx
+import { scope, stamp, vars, body, darklyTheme, elButton, btnSolid } from '…/hashed/names.js'
+
+<BootswatchProvider names={{ scope, stamp, vars }} theme={darklyTheme /* ou um accessor */}>
+  …
+</BootswatchProvider>
+
+const { cx, root, theme } = useBootswatch()
+<div class={root(body)}>                              {/* carimbo + tema + vars + body */}
+  <button class={cx(elButton, btnSolid)}>ok</button>  {/* carimbo + tema + as do botão */}
+</div>
+```
+
+No modo nativo (`@scope`) o `cx` só junta as classes. Um provider dentro do outro
+troca o tema do trecho. O provider não carrega o CSS nem guarda a escolha.
+
+`example/` é um app Solid 2 + Vite 8 com troca de tema, modo claro/escuro e um tema
+dentro do outro. `npm run test:plugin` builda o app com e sem o plugin e compara o
+estilo computado dos dois no Chromium (638 KB de CSS → 148 KB).
+
 ## Variantes pré-compiladas
 
 `npm run build` grava em `dist/`:
@@ -322,6 +380,6 @@ Opções: `--theme=a,b`, `--quick` (3 temas), `--config=<nome>`, `--max=<n>`.
 
 ## Fora deste protótipo
 
-O plugin/CLI de build (descobrir as classes usadas e chamar `emitUtilities`; gerar
-com prefixo e hash próprios), o empacotamento da 0.3 alpha e o runtime JS do
-Bootstrap 6.
+O empacotamento da 0.3 alpha (hoje `example/` usa o pacote por `file:..` e os imports
+levam a extensão `.js`), a tabela de equivalência v5 → v6 e o runtime JS do Bootstrap 6
+(em `arijs/bootstrap`).

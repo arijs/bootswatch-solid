@@ -246,7 +246,7 @@ for (const [name, options] of Object.entries(CONFIGS)) {
 	{
 		const theme = list.includes('darkly') ? 'darkly' : list[0]
 		const { scopeClass } = built.get(theme)
-		const inUse = new Set(['body', 'el-div'])
+		const inUse = new Set(['body'])
 		for (const [, value] of fixture.matchAll(/\sclass="([^"]*)"/g))
 			for (const cls of value.split(/\s+/).filter(Boolean)) inUse.add(cls)
 		if (names.explicit)

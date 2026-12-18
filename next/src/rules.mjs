@@ -46,7 +46,7 @@ function classesIn(node, into = []) {
 }
 
 /** Cláusulas de um seletor: todas têm de valer; cada uma é "alguma destas classes". */
-function clausesOf(selector) {
+export function clausesOf(selector) {
 	const clauses = []
 	for (const node of selector.nodes) {
 		if (node.type === 'class') clauses.push([node.value])
