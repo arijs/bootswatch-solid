@@ -120,10 +120,16 @@ modos de escopo (opção `explicit`, ligada por padrão):
   `names/elements.js`). No CSS: `:where(.el-button):not(_)` — o `:where()` vale zero
   e o `:not(_)`, que casa com tudo, devolve a especificidade (0,0,1) do seletor de
   tag, então a cascata fica idêntica à do Bootstrap.
-- **Seletor sem classe nenhuma exige o carimbo.** `*`, `[type=button]`, `[hidden]`,
-  `.table > * > *`: o elemento atingido precisa ter a classe `stamp` (`bsw`). No
-  modo carimbado todo elemento já tem; no nativo, só quem não tiver outra classe
-  do pacote precisa.
+- **Seletor sem classe nenhuma exige o carimbo.** `*`, `[type=button]`, `[hidden]`:
+  o elemento atingido precisa ter a classe `stamp` (`bsw`). No modo carimbado todo
+  elemento já tem; no nativo, só quem não tiver outra classe do pacote precisa.
+- **Exceção: filho ou irmão direto de um elemento já marcado.** Em
+  `.table > :not(caption) > * > *`, `.row > *`, `.card-body > *`, o trecho sem classe
+  nem tag depois de `>`, `+` ou `~` não leva carimbo: `<tbody>`, `<tr>` e `<td>` de
+  uma `.table` saem estilizados sem classe. Continua sendo opt-in (só alcança quem
+  está logo abaixo de um elemento que você marcou). Tag continua virando classe
+  (`.table-striped > tbody > tr` exige `el-tbody` e `el-tr`), e com o combinador
+  descendente (espaço) o carimbo continua. `test/stamp.mjs` confere.
 - **A raiz do tema repassa só herança**: custom properties, `color-scheme` e
   `accent-color` (que estão em `:root` no Bootstrap) ficam na classe `vars`.
 

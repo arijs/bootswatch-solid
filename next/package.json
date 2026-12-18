@@ -70,6 +70,7 @@
 		"prepack": "node bin/build.mjs",
 		"verify": "node test/verify.mjs",
 		"test:rules": "node test/rules.mjs",
+		"test:stamp": "node test/stamp.mjs",
 		"test:plugin": "node test/plugin.mjs",
 		"test:pack": "node test/pack.mjs"
 	},

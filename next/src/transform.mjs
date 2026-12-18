@@ -166,21 +166,66 @@ function createSelectorTransform({
 		return false
 	}
 
+	/** O composto cita alguma classe ou tag do pacote, fora de um `:not()`? */
+	function namesAClass(compound) {
+		for (const node of compound) {
+			if (node.type === 'class' || hooks.has(node)) return true
+			if (node.type !== 'pseudo' || node.value.toLowerCase() === ':not') continue
+			// `[class*=btn-]` já virou um `:is(.a, .b)` escrito como texto (sem nós filhos).
+			if (!node.nodes?.length && /^:(?:is|where)\([^)]*\./i.test(node.value)) return true
+			if (node.nodes?.some((sel) => sel.nodes && namesAClass(sel.nodes))) return true
+		}
+		return false
+	}
+
 	/**
 	 * Carimbo em cada composto. No modo carimbado, em todos (é o que prende a regra ao
 	 * tema). No nativo explícito, só nos que não exigem classe nenhuma (`*`,
-	 * `[type=button]`, `> *`): o elemento precisa do carimbo para ser estilizado.
+	 * `[type=button]`): o elemento precisa do carimbo para ser estilizado.
+	 *
+	 * Exceção: o composto que não cita classe nem tag fora de `:not()` (`*`, `:not(caption)`,
+	 * `:last-child`; `:is(.btn, [class*=btn-])` cita, e continua carimbado) ligado
+	 * por `>`, `+` ou `~` a um composto que já está preso — `.table > :not(caption) > * > *`.
+	 * Ele só alcança filho ou irmão de um elemento que o autor marcou, então não é estilo
+	 * implícito; exigir o carimbo ali obrigava a carimbar cada `<tbody>`, `<tr>` e `<td>`.
+	 * Com o combinador descendente (espaço) o carimbo continua: sem ele a regra desceria
+	 * por subárvores inteiras, inclusive a de um tema aninhado.
 	 */
 	function stampCompounds(selector, stamp, onlyBare) {
-		for (const compound of compounds(selector)) {
-			if (compound.some((n) => hooks.has(n) && /^:where\(:scope|^:scope/.test(n.value)))
+		const list = []
+		let combinator = null
+		for (const node of selector.nodes) {
+			if (node.type === 'combinator') {
+				combinator = node.value.trim()
+				list.push({ combinator, nodes: [] })
+			} else {
+				if (!list.length) list.push({ combinator: null, nodes: [] })
+				list[list.length - 1].nodes.push(node)
+			}
+		}
+		let anchored = false
+		for (const { combinator: before, nodes: compound } of list) {
+			if (!compound.length) continue
+			if (compound.some((n) => hooks.has(n) && /^:where\(:scope|^:scope/.test(n.value))) {
+				anchored = true
 				continue
+			}
 			if (
 				scope === 'stamped' &&
 				compound.some((n) => hooks.has(n) && n.value === `:where(${S}${B})`)
+			) {
+				anchored = true
+				continue
+			}
+			const hooked = isHooked(compound)
+			if (
+				anchored &&
+				!namesAClass(compound) &&
+				(before === '>' || before === '+' || before === '~')
 			)
 				continue
-			if (onlyBare && isHooked(compound)) continue
+			anchored = true
+			if (onlyBare && hooked) continue
 			insertBeforePseudoElement(selector, compound, pseudo(`:where(${stamp})`))
 		}
 	}
