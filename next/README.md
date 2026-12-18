@@ -45,7 +45,7 @@ que resultem no mesmo nome final param o build com erro de colisão.
 
 | `scope` | marcação | CSS |
 |---|---|---|
-| `'native'` | a do Bootstrap; só a raiz do tema leva classes | base em `@scope (.vars) to (.vars)`, tema em `@scope (.tema) to (.vars)` |
+| `'native'` | classes do Bootstrap + classe do elemento; o tema vem da raiz | base em `@scope (.vars) to (.vars)`, tema em `@scope (.tema) to (.vars)` |
 | `'stamped'` | cada elemento estilizado leva o carimbo genérico e a classe do tema | `:where(.carimbo)` (base) ou `:where(.tema)` (tema) em cada composto de cada seletor |
 
 Nos dois, a **raiz do tema** é um elemento com a classe do tema **e** a classe
@@ -66,7 +66,31 @@ mesmas classes para todos os temas; quem muda de um tema para outro é a classe 
 O modo claro/escuro é o
 atributo `data-bs-theme` do próprio Bootstrap, na raiz ou em qualquer descendente.
 Nenhum modo altera a especificidade das regras: `@scope` não soma e `:where()` vale
-zero. As tags continuam tags (não há mais classes `el*`).
+zero.
+
+## Nenhum estilo implícito
+
+O pacote não estiliza elemento nenhum que não carregue uma classe dele. Nos dois
+modos de escopo (opção `explicit`, ligada por padrão):
+
+- **Seletor de tag vira classe.** `button { … }` passa a exigir a classe
+  `el-button` no elemento (`elButton` em `names.js`; são 55, em
+  `names/elements.js`). No CSS: `:where(.el-button):not(_)` — o `:where()` vale zero
+  e o `:not(_)`, que casa com tudo, devolve a especificidade (0,0,1) do seletor de
+  tag, então a cascata fica idêntica à do Bootstrap.
+- **Seletor sem classe nenhuma exige o carimbo.** `*`, `[type=button]`, `[hidden]`,
+  `.table > * > *`: o elemento atingido precisa ter a classe `stamp` (`bsw`). No
+  modo carimbado todo elemento já tem; no nativo, só quem não tiver outra classe
+  do pacote precisa.
+- **A raiz do tema repassa só herança**: custom properties, `color-scheme` e
+  `accent-color` (que estão em `:root` no Bootstrap) ficam na classe `vars`.
+
+`test/verify.mjs` prova os dois lados: com as classes, o estilo é o do Bootstrap; a
+mesma marcação sem classe nenhuma, dentro de uma raiz de tema, sai igual a uma
+página sem CSS.
+
+`explicit: false` devolve os seletores de tag do Bootstrap. Nenhuma variante
+pré-compilada usa.
 
 ```js
 import { createGenerator, namesModules } from './src/index.mjs'
@@ -162,7 +186,7 @@ usadas ainda não existe; `emitUtilities` é a peça que ele vai chamar.
 | classes | as do Bootstrap (`btn`) | hash (`b3dbs2z`) |
 | custom properties | `--bs-*` | hash (`--b16blqx`) |
 | raiz do tema | `bsw-darkly bsw-vars bsw-body` | `stamp darklyTheme vars body` (de `names.js`) |
-| cada elemento | as classes do Bootstrap | `stamp` + a classe do tema + as classes |
+| cada elemento | classe do elemento (`el-button`) + as do Bootstrap; `stamp` em quem não tiver nenhuma | `stamp` + a classe do tema + a do elemento + as classes |
 
 No modo carimbado a base é de todos os temas, então o carimbo dela é genérico
 (`stamp`); as regras do tema continuam presas à classe do tema. Daí as duas classes
@@ -181,9 +205,10 @@ caminho do import.
 - `[class*=btn-]` e afins casam pelo texto do atributo, que muda com a renomeação:
   viram `:is(.a, .b, …)` com as classes do tema que casavam (mesma especificidade).
   Sem renomeação ficam como estão;
-- `[class]` ("tem alguma classe"), no modo carimbado, vira "tem alguma além dos
-  carimbos" (`:not([class="carimbo tema"], [class="tema carimbo"])`); essas regras
-  ficam nos temas, porque dependem da classe do tema;
+- `[class]` ("tem alguma classe") vira "tem alguma além das do pacote": compara o
+  atributo inteiro com `carimbo tema elemento` (carimbado) ou `elemento` /
+  `carimbo elemento` (nativo). No carimbado essas regras ficam nos temas, porque
+  dependem da classe do tema;
 - **isolamento entre temas aninhados**: custom properties herdam, então um tema
   dentro de outro enxergaria as que só o de fora declara (ex.: `--bs-heading-font-weight`
   do darkly dentro do bootstrap). Na raiz de cada tema, as vars que os outros temas do
@@ -222,8 +247,11 @@ Opções: `--theme=a,b`, `--quick` (3 temas), `--config=<nome>`, `--max=<n>`.
   tema: precisam ser inseridos dentro da raiz, ou o contêiner levar as classes dela.
 - `[class*=…]` renomeado só conhece as classes do CSS do tema: uma classe própria
   como `btn-minha` deixa de casar com `[class*=btn-]`.
-- `[class]` no modo carimbado supõe que o elemento sem outras classes tem
-  exatamente `class="<carimbo> <tema>"` (em qualquer ordem, um espaço).
+- `[class]` supõe a **ordem canônica** das classes do pacote no atributo: carimbo,
+  tema, elemento, e só depois as demais (é a ordem que um helper `cx` deve gerar).
+  Afeta só `a:not([href], [class])` e as regras de `.prose`.
+- Elementos criados por biblioteca de terceiros (o calendário do datepicker usa
+  `[data-vc=…]`) também precisam do carimbo para serem estilizados.
 - A análise que decide o que pode ficar na base é uma heurística para propriedades
   comuns (considera que duas regras podem atingir o mesmo elemento se o sujeito
   compartilha uma classe ou o radical dela, ou se um dos dois não tem classe). O

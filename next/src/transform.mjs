@@ -63,10 +63,16 @@ function createSelectorTransform({
 	varsClass,
 	bodyClass,
 	stampClass,
+	explicit,
 	classNames,
 	stats,
 }) {
 	const S = String(selectorParser.className({ value: scopeClass }))
+	const cls = (value) => String(selectorParser.className({ value }))
+	/** Classe do elemento `tag` (`button` → `el-button`, já com o nome final). */
+	const elementClass = (tag) => namer.cls(`el-${tag.toLowerCase()}`)
+	// Nós criados aqui que já amarram o composto a uma classe do pacote.
+	const hooks = new WeakSet()
 	const B = String(selectorParser.className({ value: bodyClass }))
 	const pseudo = (value) => selectorParser.pseudo({ value })
 
@@ -77,14 +83,15 @@ function createSelectorTransform({
 			for (const node of compound) {
 				if (node.type === 'pseudo' && ROOT_PSEUDOS.has(node.value)) {
 					// `:root` (0,1,0) → `:where(:scope).vars` (0,1,0).
-					node.replaceWith(
-						pseudo(':where(:scope)'),
-						selectorParser.className({ value: varsClass }),
-					)
+					const at = pseudo(':where(:scope)')
+					hooks.add(at)
+					node.replaceWith(at, selectorParser.className({ value: varsClass }))
 					hasRoot = true
 				} else if (node.type === 'tag' && ROOT_TAGS.has(node.value.toLowerCase())) {
 					// `html`/`body` (0,0,1) → `:where(:scope.body)` (0).
-					node.replaceWith(pseudo(`:where(:scope${B})`))
+					const at = pseudo(`:where(:scope${B})`)
+					hooks.add(at)
+					node.replaceWith(at)
 					hasRoot = true
 				}
 			}
@@ -99,13 +106,14 @@ function createSelectorTransform({
 			first[0].attribute === MODE_ATTRIBUTE
 		) {
 			const twin = selector.clone()
-			twin.prepend(pseudo(':scope'))
+			const at = pseudo(':scope')
+			hooks.add(at)
+			twin.prepend(at)
 			extra.push(twin)
 		}
 	}
 
-	function stamped(selector) {
-		const done = new Set()
+	function stampedRoots(selector) {
 		for (const node of [...selector.nodes]) {
 			if (node.type === 'pseudo' && ROOT_PSEUDOS.has(node.value)) {
 				// `:root` (0,1,0) → `.vars` (0,1,0): mesma especificidade.
@@ -114,14 +122,98 @@ function createSelectorTransform({
 				// `html`/`body` valem (0,0,1) e não existem na raiz de um tema (um <div>).
 				// Vão inteiros para o `:where()`; a especificidade cai para 0.
 				const stamp = pseudo(`:where(${S}${B})`)
+				hooks.add(stamp)
 				node.replaceWith(stamp)
-				done.add(stamp)
 			}
 		}
-		for (const compound of compounds(selector)) {
-			if (compound.some((n) => done.has(n))) continue
-			insertBeforePseudoElement(selector, compound, pseudo(`:where(${S})`))
+	}
+
+	/** Pseudo-classes cujo argumento é uma lista de seletores. */
+	const SELECTOR_PSEUDOS = new Set([':is', ':where', ':not', ':has', ':matches'])
+	const inSelectorContext = (node) => {
+		for (let p = node.parent; p; p = p.parent)
+			if (p.type === 'pseudo' && !SELECTOR_PSEUDOS.has(p.value.toLowerCase())) return false
+		return true
+	}
+
+	/**
+	 * Nenhum estilo implícito: `button` → a classe `el-button`, que o elemento tem de
+	 * carregar. `:where(.el-button)` vale zero e `:not(_)` (casa com tudo) devolve a
+	 * especificidade (0,0,1) do seletor de tag.
+	 */
+	function tagsToClasses(root) {
+		const tags = []
+		root.walkTags((node) => {
+			if (inSelectorContext(node)) tags.push(node)
+		})
+		for (const node of tags) {
+			const at = pseudo(`:where(${cls(elementClass(node.value))}):not(_)`)
+			hooks.add(at)
+			node.replaceWith(at)
 		}
+	}
+
+	/** O composto já exige uma classe do pacote no elemento? */
+	function isHooked(compound) {
+		for (const node of compound) {
+			if (node.type === 'class' || hooks.has(node)) return true
+			if (node.type !== 'pseudo') continue
+			const name = node.value.toLowerCase()
+			if (name !== ':is' && name !== ':where') continue
+			// `:is(.a, .b)`: só amarra se TODAS as alternativas amarram.
+			if (node.nodes.length && node.nodes.every((sel) => isHooked(sel.nodes))) return true
+		}
+		return false
+	}
+
+	/**
+	 * Carimbo em cada composto. No modo carimbado, em todos (é o que prende a regra ao
+	 * tema). No nativo explícito, só nos que não exigem classe nenhuma (`*`,
+	 * `[type=button]`, `> *`): o elemento precisa do carimbo para ser estilizado.
+	 */
+	function stampCompounds(selector, stamp, onlyBare) {
+		for (const compound of compounds(selector)) {
+			if (compound.some((n) => hooks.has(n) && /^:where\(:scope|^:scope/.test(n.value)))
+				continue
+			if (
+				scope === 'stamped' &&
+				compound.some((n) => hooks.has(n) && n.value === `:where(${S}${B})`)
+			)
+				continue
+			if (onlyBare && isHooked(compound)) continue
+			insertBeforePseudoElement(selector, compound, pseudo(`:where(${stamp})`))
+		}
+	}
+
+	/** Tags do composto em que `node` está (subindo pelos seletores que o contêm). */
+	function tagsAround(node) {
+		let child = node
+		for (let sel = node.parent; sel; child = sel.parent, sel = sel.parent?.parent) {
+			if (sel.type !== 'selector') break
+			// O composto de `sel` que contém `child`.
+			let compound = []
+			let found = false
+			for (const n of sel.nodes) {
+				if (n.type === 'combinator') {
+					if (found) break
+					compound = []
+				} else {
+					compound.push(n)
+					if (n === child) found = true
+				}
+			}
+			const tags = new Set()
+			for (const n of compound) {
+				if (n.type === 'tag') tags.add(n.value.toLowerCase())
+				else if (n.type === 'pseudo' && /^:(is|where)$/i.test(n.value))
+					n.walkTags((t) => {
+						tags.add(t.value.toLowerCase())
+					})
+			}
+			if (tags.size) return [...tags]
+			if (!sel.parent || sel.parent.type !== 'pseudo') break
+		}
+		return []
 	}
 
 	/**
@@ -131,13 +223,24 @@ function createSelectorTransform({
 	 */
 	function classAttribute(node) {
 		if (!node.operator) {
-			// `[class]` = "tem alguma classe". No modo carimbado todo elemento tem a
-			// do tema; "alguma classe" passa a ser "alguma além do carimbo".
-			if (scope !== 'stamped') return
-			const only = stampClass
-				? `[class="${stampClass} ${scopeClass}"], [class="${scopeClass} ${stampClass}"]`
-				: `[class="${scopeClass}"]`
-			node.replaceWith(pseudo(`:not(${only})`))
+			// `[class]` = "tem alguma classe". Todo elemento estilizado tem as do pacote
+			// (carimbo, tema, elemento); passa a ser "alguma ALÉM dessas", comparando o
+			// atributo inteiro com a ordem canônica: carimbo, tema, elemento.
+			const stamps = scope === 'stamped' ? [stampClass, scopeClass].filter(Boolean) : []
+			const tags = explicit ? tagsAround(node) : []
+			const bare = []
+			if (tags.length === 0) {
+				if (scope !== 'stamped') return
+				bare.push(stamps.join(' '))
+				if (stamps.length === 2) bare.push(`${stamps[1]} ${stamps[0]}`)
+			}
+			for (const tag of tags) {
+				const el = elementClass(tag)
+				if (scope === 'stamped') bare.push([...stamps, el].join(' '))
+				// No nativo o carimbo é opcional em quem já tem a classe do elemento.
+				else bare.push(el, `${stampClass} ${el}`)
+			}
+			node.replaceWith(pseudo(`:not(${bare.map((b) => `[class="${b}"]`).join(', ')})`))
 			return
 		}
 		const match = CLASS_MATCH[node.operator]
@@ -158,9 +261,14 @@ function createSelectorTransform({
 		const extra = []
 		root.each((selector) => {
 			if (scope === 'native') native(selector, extra)
-			else stamped(selector)
+			else stampedRoots(selector)
 		})
 		for (const twin of extra) root.append(twin)
+		if (explicit) tagsToClasses(root)
+		root.each((selector) => {
+			if (scope === 'stamped') stampCompounds(selector, S, false)
+			else if (explicit) stampCompounds(selector, cls(stampClass), true)
+		})
 	})
 
 	return (selector) => {
@@ -244,8 +352,11 @@ export function keyframeNamesOf(root, into = new Set()) {
  * @param {Iterable<string>} [opts.classNames]     classes conhecidas (padrão: as do
  *   próprio CSS). Passe o conjunto completo ao transformar um CSS em pedaços.
  * @param {Iterable<string>} [opts.keyframeNames]  idem, para os `@keyframes`.
- * @param {string} [opts.stampClass]  modo carimbado com base compartilhada: a classe
- *   genérica que todo elemento leva além da do tema.
+ * @param {string} [opts.stampClass]  carimbo genérico. No modo carimbado todo elemento
+ *   leva, além da classe do tema; no nativo explícito, os elementos que não têm
+ *   outra classe do pacote.
+ * @param {boolean} [opts.explicit=true]  nenhum estilo implícito: tags viram classes
+ *   `el-<tag>` e todo composto exige uma classe do pacote no elemento.
  */
 export function transform(
 	css,
@@ -257,6 +368,7 @@ export function transform(
 		bodyClass,
 		resetVars,
 		stampClass,
+		explicit = true,
 		classNames: knownClasses,
 		keyframeNames,
 	},
@@ -289,6 +401,7 @@ export function transform(
 		varsClass,
 		bodyClass,
 		stampClass,
+		explicit,
 		classNames,
 		stats,
 	})
