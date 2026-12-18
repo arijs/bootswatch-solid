@@ -41,3 +41,21 @@
 - `test/verify.mjs --quick`: 9.688 elementos, 0 casos com diferença. A verificação completa dos
   28 temas (26.988 elementos, 0 diferenças) rodou antes desta mudança, que não toca no gerador.
 - `biome ci next scripts`: limpo.
+
+## Depois: renomeado para `@arijs/bootswatch-scoped`
+
+> Com a retirada do Vanilla-Extract, acho que precisamos renomear o pacote. Ofereça algumas
+> sugestões de nomes novos
+
+> vamos com o scoped. Para isso, precisamos configurar o npm para publicar pelo github né?
+
+- Pacote, CLI (`bootswatch-scoped`), exemplo, README e testes passam a usar
+  `@arijs/bootswatch-scoped` (livre no npm em 18/12/2026). O que está escrito acima com
+  `@arijs/bootswatch-ve` vale com o nome novo; a 0.2.x continua publicada com o nome antigo.
+- `.github/workflows/publish-scoped.yml`: publicação por trusted publishing (OIDC) de dentro de
+  `next/`, disparada à mão, com `dry_run` ligado por padrão; confere a versão pedida contra o
+  `package.json` e usa a dist-tag do pré-release (`alpha`). Roda o build e `test:rules`; os testes
+  com navegador ficam fora do CI. O workflow da 0.2.x (`publish.yml`) não foi alterado.
+- Verificação: `test/pack.mjs` 13 de 13 com o nome novo; `npm publish --dry-run` local monta
+  `@arijs/bootswatch-scoped@0.3.0-alpha.0` (562 arquivos). O workflow em si não rodou: só
+  aparece no GitHub depois de estar no branch padrão.

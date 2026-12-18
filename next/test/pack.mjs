@@ -4,7 +4,7 @@
  * app de exemplo (fora do repositório) e roda ali:
  *
  *   - a API do gerador e os nomes, importados pelo nome do pacote;
- *   - a CLI (`bootswatch-ve`) fazendo um build com prefixo e hash;
+ *   - a CLI (`bootswatch-scoped`) fazendo um build com prefixo e hash;
  *   - o teste do plugin (`test/plugin.mjs`) contra o pacote instalado.
  *
  *   node test/pack.mjs
@@ -54,7 +54,7 @@ try {
 			!/[\\/](node_modules|dist)$/.test(src) && !src.endsWith('package-lock.json'),
 	})
 	const manifest = JSON.parse(readFileSync(path.join(app, 'package.json'), 'utf8'))
-	manifest.dependencies['@arijs/bootswatch-ve'] = `file:${tarball}`
+	manifest.dependencies['@arijs/bootswatch-scoped'] = `file:${tarball}`
 	// Para a CLI gerar um build próprio: os CSS de origem vêm do projeto.
 	manifest.devDependencies.bootstrap = '6.0.0-alpha.2'
 	manifest.devDependencies.bootswatch = '6.0.0-alpha.2'
@@ -63,11 +63,11 @@ try {
 
 	writeFileSync(
 		path.join(app, 'api.mjs'),
-		`import { createGenerator, emitRules, createPurger } from '@arijs/bootswatch-ve'
-import { bootswatch } from '@arijs/bootswatch-ve/vite'
-import * as names from '@arijs/bootswatch-ve/hashed/names'
-import * as buttons from '@arijs/bootswatch-ve/scope/names/buttons/button'
-import { $btnBg } from '@arijs/bootswatch-ve/hashed/names/vars'
+		`import { createGenerator, emitRules, createPurger } from '@arijs/bootswatch-scoped'
+import { bootswatch } from '@arijs/bootswatch-scoped/vite'
+import * as names from '@arijs/bootswatch-scoped/hashed/names'
+import * as buttons from '@arijs/bootswatch-scoped/scope/names/buttons/button'
+import { $btnBg } from '@arijs/bootswatch-scoped/hashed/names/vars'
 console.log(JSON.stringify({
 	api: [createGenerator, emitRules, createPurger, bootswatch].every((f) => typeof f === 'function'),
 	scope: names.scope, themes: names.themeClasses.length, btn: buttons.btnSolid, v: $btnBg,
@@ -86,7 +86,7 @@ console.log(JSON.stringify({
 	)
 
 	run(
-		path.join(app, 'node_modules', '.bin', 'bootswatch-ve'),
+		path.join(app, 'node_modules', '.bin', 'bootswatch-scoped'),
 		[
 			'--out=meu-css',
 			'--theme=bootstrap,darkly',

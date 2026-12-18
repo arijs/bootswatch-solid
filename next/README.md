@@ -1,4 +1,7 @@
-# @arijs/bootswatch-ve 0.3 (alpha): Bootstrap 6 + Bootswatch com escopo por tema
+# @arijs/bootswatch-scoped 0.3 (alpha): Bootstrap 6 + Bootswatch com escopo por tema
+
+Sucede o `@arijs/bootswatch-ve` 0.2.x (vanilla-extract). "Scoped" é o resultado: cada tema
+fica delimitado, por `@scope` ou por classes carimbadas.
 
 Gera, a partir do `bootstrap.css` compilado de cada tema (Bootstrap/Bootswatch
 `6.0.0-alpha.2`), o CSS de um **tema delimitado**: vários temas convivem na mesma
@@ -8,23 +11,23 @@ arquivos intermediários — é uma transformação CSS → CSS (PostCSS).
 ## O pacote
 
 ```bash
-npm install @arijs/bootswatch-ve@alpha
+npm install @arijs/bootswatch-scoped@alpha
 ```
 
 | import | o que é |
 |---|---|
-| `@arijs/bootswatch-ve/hashed/base/all.css`, `…/hashed/themes/<tema>.css` | CSS pré-compilado, classes carimbadas com hash |
-| `@arijs/bootswatch-ve/scope/…` | o mesmo com `@scope` e os nomes do Bootstrap |
-| `@arijs/bootswatch-ve/hashed/names` (`…/names/<família>`, `…/names/vars`, `…/names/elements`) | os nomes, com tipos |
-| `@arijs/bootswatch-ve/vite` | plugin que enxuga o CSS no build |
-| `@arijs/bootswatch-ve/solid` | provider e `cx` |
-| `@arijs/bootswatch-ve` | o gerador (`createGenerator`, `emitRules`, `createPurger`) |
+| `@arijs/bootswatch-scoped/hashed/base/all.css`, `…/hashed/themes/<tema>.css` | CSS pré-compilado, classes carimbadas com hash |
+| `@arijs/bootswatch-scoped/scope/…` | o mesmo com `@scope` e os nomes do Bootstrap |
+| `@arijs/bootswatch-scoped/hashed/names` (`…/names/<família>`, `…/names/vars`, `…/names/elements`) | os nomes, com tipos |
+| `@arijs/bootswatch-scoped/vite` | plugin que enxuga o CSS no build |
+| `@arijs/bootswatch-scoped/solid` | provider e `cx` |
+| `@arijs/bootswatch-scoped` | o gerador (`createGenerator`, `emitRules`, `createPurger`) |
 
 Para gerar o CSS com as suas regras (prefixo, hash, temas), instale `bootstrap` e
 `bootswatch` `6.0.0-alpha.2` no projeto e rode:
 
 ```bash
-npx bootswatch-ve --out=src/bsw --scope=stamped --prefix=x- --class-hash --var-hash --theme=bootstrap,darkly
+npx bootswatch-scoped --out=src/bsw --scope=stamped --prefix=x- --class-hash --var-hash --theme=bootstrap,darkly
 ```
 
 Opções: `--scope=native|stamped`, `--prefix=`, `--class-hash`, `--var-hash`,
@@ -251,16 +254,16 @@ depender da variante nem importar as classes.
 
 ```js
 // vite.config
-import { bootswatch } from '@arijs/bootswatch-ve/vite'
+import { bootswatch } from '@arijs/bootswatch-scoped/vite'
 plugins: [bootswatch({ variant: 'hashed' })] // ou { names: <names.json do seu build> }
 ```
 
 O app importa os nomes e o CSS direto do pacote:
 
 ```js
-import '@arijs/bootswatch-ve/hashed/base/all.css'
-import { btnSolid, elButton } from '@arijs/bootswatch-ve/hashed/names'
-const css = () => import('@arijs/bootswatch-ve/hashed/themes/darkly.css') // um CSS por tema
+import '@arijs/bootswatch-scoped/hashed/base/all.css'
+import { btnSolid, elButton } from '@arijs/bootswatch-scoped/hashed/names'
+const css = () => import('@arijs/bootswatch-scoped/hashed/themes/darkly.css') // um CSS por tema
 ```
 
 No build, o plugin procura nos chunks JS e no HTML finais os nomes do pacote que
@@ -279,7 +282,7 @@ nome. Em `vite dev` o plugin não faz nada.
 
 ## Solid
 
-`@arijs/bootswatch-ve/solid` é só o elo reativo, sem componentes de UI:
+`@arijs/bootswatch-scoped/solid` é só o elo reativo, sem componentes de UI:
 
 ```jsx
 import { scope, stamp, vars, body, darklyTheme, elButton, btnSolid } from '…/hashed/names'

@@ -21,7 +21,7 @@
  *
  * Com alguma opção do gerador, faz UM build com as suas regras, direto em `--out`:
  *
- *   npx bootswatch-ve --out=src/bsw --scope=stamped --prefix=x- --class-hash --var-hash
+ *   npx bootswatch-scoped --out=src/bsw --scope=stamped --prefix=x- --class-hash --var-hash
  *
  *   --scope=native|stamped   --prefix=<p>   --class-hash   --var-hash
  *   --var-prefix=<p>   --root-name=<n>   --no-explicit   --no-isolate

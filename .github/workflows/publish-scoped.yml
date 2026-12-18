@@ -1,0 +1,92 @@
+# Publish do @arijs/bootswatch-scoped (pasta `next/`) no npm — via TRUSTED PUBLISHING (OIDC).
+#
+# Sem token de longa duração: o GitHub Actions se autentica no npm por OpenID Connect e
+# o npm gera a provenance. O workflow do pacote antigo (@arijs/bootswatch-ve 0.2.x, raiz
+# do repositório) continua em `publish.yml`.
+#
+# PRÉ-REQUISITOS (uma vez, no npmjs.com):
+#   1. O pacote precisa existir para receber um trusted publisher. Na 1ª vez, publique
+#      à mão de dentro de `next/` (`npm publish --tag alpha --access public`, com OTP).
+#   2. Settings do pacote → Trusted Publishers → Add → GitHub Actions:
+#        - Organization/user: arijs
+#        - Repository:        bootswatch-solid
+#        - Workflow filename: publish-scoped.yml
+#
+# A versão é a do `next/package.json`; a entrada `version` só confere (evita publicar
+# a versão errada por engano). Pré-release (`0.3.0-alpha.0`) sai com a dist-tag do
+# identificador (`alpha`); versão estável, com `latest`.
+#
+# Só roda os testes que não precisam de navegador (o `verify` e o teste do plugin usam
+# Chromium e rodam na máquina do mantenedor antes do release).
+
+name: Publish (scoped)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versão a publicar, igual à do next/package.json (ex.: 0.3.0-alpha.0)'
+        required: true
+        type: string
+      dry_run:
+        description: 'npm publish --dry-run (não publica de verdade)'
+        required: false
+        default: true
+        type: boolean
+
+jobs:
+  publish:
+    name: Build + npm publish (OIDC)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # necessário p/ o OIDC do trusted publishing
+    defaults:
+      run:
+        working-directory: next
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: next/package-lock.json
+          registry-url: 'https://registry.npmjs.org'
+
+      # Trusted publishing exige npm >= 11.5.1 (o npm que vem com o Node 22 é mais antigo).
+      - name: Atualiza o npm (>= 11.5.1 p/ OIDC)
+        run: npm install -g npm@latest
+
+      - run: npm ci
+
+      - name: Confere a versão e resolve a dist-tag
+        id: ver
+        env:
+          WANTED: ${{ inputs.version }}
+        run: |
+          V="$(node -p "require('./package.json').version")"
+          if [ "$V" != "$WANTED" ]; then
+            echo "::error::next/package.json está em $V, mas foi pedido $WANTED"
+            exit 1
+          fi
+          TAG="$(node -p "'$V'.includes('-') ? '$V'.split('-')[1].split('.')[0] : 'latest'")"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Versão $V, dist-tag $TAG"
+
+      - name: Build (28 temas, duas variantes)
+        run: npm run build
+
+      - name: Manifesto regra a regra
+        run: npm run test:rules
+
+      # Sem NODE_AUTH_TOKEN: o OIDC + o trusted publisher autenticam. O `prepack` refaz o build.
+      - name: npm publish (trusted publishing)
+        env:
+          TAG: ${{ steps.ver.outputs.tag }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            npm publish --access public --tag "$TAG" --dry-run
+          else
+            npm publish --access public --tag "$TAG"
+          fi

@@ -1,5 +1,5 @@
 {
-	"name": "@arijs/bootswatch-ve",
+	"name": "@arijs/bootswatch-scoped",
 	"version": "0.3.0-alpha.0",
 	"description": "Bootstrap 6 + Bootswatch com escopo por tema: CSS pré-compilado (@scope ou classes carimbadas com hash), gerador com prefixo e hash configuráveis, plugin Vite e helper Solid. Nenhum estilo implícito.",
 	"type": "module",
@@ -27,7 +27,7 @@
 		"README.md"
 	],
 	"bin": {
-		"bootswatch-ve": "./bin/build.mjs"
+		"bootswatch-scoped": "./bin/build.mjs"
 	},
 	"exports": {
 		".": {

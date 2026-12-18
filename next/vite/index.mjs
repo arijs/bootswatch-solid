@@ -1,7 +1,7 @@
 /**
  * Plugin Vite: no build, enxuga o CSS do pacote para as classes que o app usa.
  *
- *   import { bootswatch } from '@arijs/bootswatch-ve/vite'
+ *   import { bootswatch } from '@arijs/bootswatch-scoped/vite'
  *   plugins: [bootswatch({ variant: 'hashed' })]
  *
  * O app importa os nomes (`import { btn } from '…/hashed/names'`) e o CSS
@@ -51,7 +51,7 @@ const replaceNames = (text, renames) =>
 export function bootswatch({ variant = 'hashed', names, safelist = [], disabled = false } = {}) {
 	let purger = null
 	return {
-		name: '@arijs/bootswatch-ve:purge',
+		name: '@arijs/bootswatch-scoped:purge',
 		apply: 'build',
 		buildStart() {
 			if (disabled) return

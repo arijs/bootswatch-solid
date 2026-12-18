@@ -1,4 +1,4 @@
-import { bootswatch } from '@arijs/bootswatch-ve/vite'
+import { bootswatch } from '@arijs/bootswatch-scoped/vite'
 import { defineConfig } from 'vite'
 import solid from 'vite-plugin-solid'
 
