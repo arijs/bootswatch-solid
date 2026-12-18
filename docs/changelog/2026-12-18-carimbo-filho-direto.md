@@ -29,7 +29,7 @@ Vale nos dois modos (`stamped` e `native` com `explicit`). Em `src/transform.mjs
 
 - `test/stamp.mjs` (novo, `npm run test:stamp`): os seletores esperados, com e sem carimbo.
 - `test/rules.mjs`: 16 de 16. `test/verify.mjs --quick`: 9.688 elementos, 0 diferenças.
-- A verificação completa dos 28 temas: ver o resultado no fim deste arquivo.
+- A verificação completa dos 28 temas (`test/verify.mjs --theme=…`, em sete partes de quatro temas, porque a rodada única não terminava no contêiner): 0 diferenças em todas as partes, de 8.996 a 9.688 elementos conferidos por parte.
 
 ## Prompt original
 
