@@ -338,6 +338,14 @@ export function namesModules(names, manifest) {
 		'Carimbo genérico: marca o elemento como estilizado pelo pacote. Nulo no modo nativo sem `explicit`.',
 		'string | null',
 	])
+	// Tag → classe de elemento, para quem cria elementos por código (o runtime JS): vazio
+	// com `explicit: false`. Os mesmos valores saem um a um (`elButton`).
+	fixed.push([
+		'elements',
+		names.elements,
+		'Tag → classe de elemento (`button` → a classe que `<button>` precisa). Vazio sem `explicit`.',
+		'Readonly<Record<string, string>>',
+	])
 	for (const [id] of fixed) claim(`!${id}`, id, { strict: true })
 	for (const theme of Object.keys(names.themes))
 		claim(`!theme:${theme}`, `${toIdentifier(theme)}Theme`)

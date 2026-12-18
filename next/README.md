@@ -334,6 +334,7 @@ O que `names.js` exporta:
 | `themeClasses` | as classes de todos os temas gerados |
 | `vars`, `body` | classes da raiz do tema |
 | `stamp` | carimbo genérico; `null` só no nativo com `explicit: false` (sai sempre, para o import valer em qualquer variante) |
+| `elements` | tag → classe de elemento (`{ button: 'el-button', … }`), para quem cria elementos por código; `{}` com `explicit: false` |
 | `<tema>Theme` | classe de cada tema (`darklyTheme`) |
 | classes | `btn`, `mdDrawer` (`md:drawer`), `_2xlDrawer` (`2xl:drawer`) |
 | custom properties | `$carouselInterval` (`--bs-carousel-interval`); o `$` não colide com classe |
