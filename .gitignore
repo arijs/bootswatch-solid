@@ -32,3 +32,4 @@ ve-project2/src/__pkg/
 examples/demo/dist/
 examples/demo/demo.png
 examples/**/node_modules/
+dist-direct/

@@ -33,7 +33,9 @@
 		"format": "biome format --write",
 		"lint": "biome lint --write",
 		"check": "biome check --write",
-		"pkg:contract": "node scripts/build-contract.mjs"
+		"pkg:contract": "node scripts/build-contract.mjs",
+		"direct:build": "node scripts/css-direct/build.mjs --all-themes",
+		"direct:compare": "node scripts/css-direct/compare.mjs"
 	},
 	"license": "MIT",
 	"packageManager": "npm@11.6.2",

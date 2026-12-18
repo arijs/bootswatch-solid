@@ -681,6 +681,15 @@ function partSubjectFamily(part, scopeVarName, table) {
  * Family that owns one emitted rule block. keyframes → global. A grouped selector
  * whose comma-parts span families → global (always loaded ⇒ no under-load, §4.2).
  */
+/** Owning family of one IR rule — same decision as `blockFamily`, without the TS text. */
+export function irFamily(item, scopeVarName, table) {
+	if (item.kind === 'keyframes') return GLOBAL_FAMILY
+	const fams = new Set(
+		splitVeSelectorList(item.veSelector).map((p) => partSubjectFamily(p, scopeVarName, table)),
+	)
+	return fams.size === 1 ? [...fams][0] : GLOBAL_FAMILY
+}
+
 function blockFamily(block, scopeVarName, table) {
 	if (block.startsWith('globalKeyframes(')) return GLOBAL_FAMILY
 	const m = block.match(/^globalStyle\(`([^`]*)`/)
@@ -820,6 +829,10 @@ export async function emitLiteralStyles(theme, opts = {}) {
 	const usedRootSymbols = new Set()
 
 	const bodyLines = []
+	// Backend-neutral IR of every emitted rule, parallel to `bodyLines` (which is the
+	// VE/TypeScript rendering of the same rules). Consumed by the direct CSS backend
+	// (scripts/css-direct/) — the VE output does not depend on it.
+	const ir = []
 	const skipped = []
 	const report = {
 		emitted: 0,
@@ -831,6 +844,7 @@ export async function emitLiteralStyles(theme, opts = {}) {
 	for (const unit of units) {
 		if (unit.kind === 'keyframes') {
 			bodyLines.push(emitKeyframes(unit.name, unit.steps, cssVarToSymbol, usedVarSymbols))
+			ir.push({ kind: 'keyframes', name: unit.name, steps: unit.steps })
 			report.keyframesEmitted++
 			continue
 		}
@@ -849,6 +863,12 @@ export async function emitLiteralStyles(theme, opts = {}) {
 					: `${ref(scopeVarName)}${ref('vars')}`
 			usedRootSymbols.add('vars')
 			bodyLines.push(emitGlobalStyle(veSelector, decls, unit.media))
+			ir.push({
+				kind: 'rule',
+				veSelector,
+				declarations: unit.declarations,
+				media: unit.media,
+			})
 			report.emitted++
 			continue
 		}
@@ -873,6 +893,7 @@ export async function emitLiteralStyles(theme, opts = {}) {
 					const veSelector = `${ref(scopeVarName)}${ref(contractName)}`
 					usedRootSymbols.add(contractName)
 					bodyLines.push(emitGlobalStyle(veSelector, decls, media))
+					ir.push({ kind: 'rule', veSelector, declarations: routeDecls, media })
 					report.emitted++
 				}
 				continue
@@ -888,6 +909,7 @@ export async function emitLiteralStyles(theme, opts = {}) {
 				const decls = translateDeclarations(declarations, cssVarToSymbol, usedVarSymbols)
 				if (decls.propLines.length > 0 || decls.varLines.length > 0) {
 					bodyLines.push(emitGlobalStyle(veSelector, decls, media))
+					ir.push({ kind: 'rule', veSelector, declarations, media })
 					report.emitted++
 				}
 				continue
@@ -929,6 +951,7 @@ export async function emitLiteralStyles(theme, opts = {}) {
 		if (decls.propLines.length === 0 && decls.varLines.length === 0) continue
 
 		bodyLines.push(emitGlobalStyle(veSelector, decls, media))
+		ir.push({ kind: 'rule', veSelector, declarations, media })
 		report.emitted++
 
 		// Track which contract symbols were used in this selector
@@ -957,6 +980,7 @@ export async function emitLiteralStyles(theme, opts = {}) {
 				}
 				if (mirrorSelector !== veSelector) {
 					bodyLines.push(emitGlobalStyle(mirrorSelector, decls, media))
+					ir.push({ kind: 'rule', veSelector: mirrorSelector, declarations, media })
 					report.emitted++
 					for (const sub of subs) {
 						const sym = sub.toContract
@@ -976,6 +1000,17 @@ export async function emitLiteralStyles(theme, opts = {}) {
 		const veSelector = `${ref(scopeVarName)}${contracts.map((c) => ref(c)).join('')}`
 		const propLines = Object.entries(extra.props).map(([k, v]) => `${k}: '${v}',`)
 		bodyLines.push(emitGlobalStyle(veSelector, { propLines, varLines: [] }, []))
+		ir.push({
+			kind: 'rule',
+			veSelector,
+			declarations: Object.fromEntries(
+				Object.entries(extra.props).map(([k, v]) => [
+					k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`),
+					v,
+				]),
+			),
+			media: [],
+		})
 		report.emitted++
 		for (const sym of contracts) {
 			if (ROOT_CONTRACT_SYMBOLS.has(sym)) usedRootSymbols.add(sym)
@@ -1019,5 +1054,5 @@ export async function emitLiteralStyles(theme, opts = {}) {
 	}
 
 	const exitCode = strict && report.skippedCount > 0 ? 1 : 0
-	return { report, outPath, exitCode }
+	return { report, outPath, exitCode, ir, scopeVarName }
 }
