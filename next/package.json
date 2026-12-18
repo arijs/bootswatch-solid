@@ -1,12 +1,39 @@
 {
-	"name": "@arijs/bootswatch-next",
+	"name": "@arijs/bootswatch-ve",
 	"version": "0.3.0-alpha.0",
-	"private": true,
-	"description": "Protótipo do gerador de CSS do Bootswatch 6: variantes @scope e classes carimbadas, com prefixo e hash configuráveis.",
+	"description": "Bootstrap 6 + Bootswatch com escopo por tema: CSS pré-compilado (@scope ou classes carimbadas com hash), gerador com prefixo e hash configuráveis, plugin Vite e helper Solid. Nenhum estilo implícito.",
 	"type": "module",
 	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/arijs/bootswatch-solid.git",
+		"directory": "next"
+	},
+	"keywords": [
+		"bootstrap",
+		"bootswatch",
+		"css",
+		"scope",
+		"themes",
+		"vite",
+		"solid"
+	],
+	"files": [
+		"src",
+		"bin",
+		"vite",
+		"solid",
+		"dist",
+		"README.md"
+	],
+	"bin": {
+		"bootswatch-ve": "./bin/build.mjs"
+	},
 	"exports": {
-		".": "./src/index.mjs",
+		".": {
+			"types": "./src/index.d.ts",
+			"default": "./src/index.mjs"
+		},
 		"./vite": {
 			"types": "./vite/index.d.ts",
 			"default": "./vite/index.mjs"
@@ -15,14 +42,36 @@
 			"types": "./solid/index.d.ts",
 			"default": "./solid/index.js"
 		},
+		"./hashed/names": {
+			"types": "./dist/hashed/names.d.ts",
+			"default": "./dist/hashed/names.js"
+		},
+		"./hashed/names/*": {
+			"types": "./dist/hashed/names/*.d.ts",
+			"default": "./dist/hashed/names/*.js"
+		},
 		"./hashed/*": "./dist/hashed/*",
-		"./scope/*": "./dist/scope/*"
+		"./scope/names": {
+			"types": "./dist/scope/names.d.ts",
+			"default": "./dist/scope/names.js"
+		},
+		"./scope/names/*": {
+			"types": "./dist/scope/names/*.d.ts",
+			"default": "./dist/scope/names/*.js"
+		},
+		"./scope/*": "./dist/scope/*",
+		"./package.json": "./package.json"
 	},
+	"sideEffects": [
+		"*.css"
+	],
 	"scripts": {
 		"build": "node bin/build.mjs",
+		"prepack": "node bin/build.mjs",
 		"verify": "node test/verify.mjs",
 		"test:rules": "node test/rules.mjs",
-		"test:plugin": "node test/plugin.mjs"
+		"test:plugin": "node test/plugin.mjs",
+		"test:pack": "node test/pack.mjs"
 	},
 	"dependencies": {
 		"postcss": "^8.5.20",
@@ -34,15 +83,26 @@
 		"bootswatch": "6.0.0-alpha.2"
 	},
 	"peerDependencies": {
+		"bootstrap": "6.0.0-alpha.2",
+		"bootswatch": "6.0.0-alpha.2",
 		"solid-js": "^1.9.0 || ^2.0.0-0",
 		"vite": ">=6"
 	},
 	"peerDependenciesMeta": {
+		"bootstrap": {
+			"optional": true
+		},
+		"bootswatch": {
+			"optional": true
+		},
 		"solid-js": {
 			"optional": true
 		},
 		"vite": {
 			"optional": true
 		}
+	},
+	"engines": {
+		"node": ">=20"
 	}
 }

@@ -19,7 +19,11 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
 const { chromium } = createRequire(import.meta.url)('playwright')
-const EXAMPLE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'example')
+// `--example=<pasta>`: outra cópia do app (o teste do pacote instalado usa).
+const EXAMPLE = path.resolve(
+	process.argv.find((a) => a.startsWith('--example='))?.slice(10) ??
+		path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'example'),
+)
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }
 
 function build(out, purge) {

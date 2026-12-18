@@ -1,7 +1,7 @@
-import '@arijs/bootswatch-next/hashed/base/all.css'
+import '@arijs/bootswatch-ve/hashed/base/all.css'
 
-import * as C from '@arijs/bootswatch-next/hashed/names.js'
-import { BootswatchProvider, useBootswatch } from '@arijs/bootswatch-next/solid'
+import * as C from '@arijs/bootswatch-ve/hashed/names'
+import { BootswatchProvider, useBootswatch } from '@arijs/bootswatch-ve/solid'
 import { render } from '@solidjs/web'
 import { createSignal, For } from 'solid-js'
 

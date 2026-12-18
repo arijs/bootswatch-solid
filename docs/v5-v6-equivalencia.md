@@ -103,8 +103,8 @@ São 85 usos; quase todos passam por um componente central ou repetem o mesmo pa
 | `cardTitle`, `cardText` | 2, 1 | `components/Card.tsx` e um `<h5>` em `PlataformaSql.tsx` | `mb-2` no título; `cardText` sai (só zerava a margem do último filho) | conferir no navegador |
 | `btnDark` | 1 | só a entrada `dark` do mapa em `components/Button.tsx`; nenhuma tela usa | tirar a variante | nada |
 | `btnLight` | 40 | sempre o mesmo papel: ação secundária discreta (Subir/Descer, Alterar, Remover, links de navegação) | **decidido (18/12/2026): `btn-outline` + `theme-secondary`**. O `btn-subtle` passa impressão de desabilitado. Os 7 com `is-perigo` e o 1 com `mip-perigo` viram `btn-outline` + `theme-danger`, e o CSS de perigo desses botões sai | nada |
-| `dropdownToggle` | 3 | `layout/Dropdown.tsx`, `BotaoGerarSenha.tsx`, `Cobrancas.tsx` | o v6 não desenha a seta; pôr a seta na marcação, dentro de `Dropdown.tsx` | qual seta (caractere ou ícone) |
-| `dropdownToggleSplit` | 2 | `BotaoGerarSenha.tsx`, `RegistroDeCampo.tsx` | a classe `menu-toggle-split` existe no v6 só como gancho do `input-group`; resolver junto com a seta | depende do runtime JS do menu |
+| `dropdownToggle` | 3 | `layout/Dropdown.tsx`, `BotaoGerarSenha.tsx`, `Cobrancas.tsx` | **decidido (18/12/2026): ícone chevron em SVG na marcação**, girando quando o menu abre; a classe sai | nada |
+| `dropdownToggleSplit` | 2 | `BotaoGerarSenha.tsx`, `RegistroDeCampo.tsx` | o mesmo chevron na metade da seta, dentro de um `btn-group`; a classe sai | conferir com o runtime JS do menu |
 | `varBsPrimary`, `…Secondary`, `…Success`, `…Danger`, `…Warning`, `…Info` | 12 | 6 são os apelidos `--app-<cor>` de `ThemeProvider.tsx`; os outros 6 são cor de barra/indicador em `Backup.tsx` e `PlataformaCadastros.tsx` | `--bs-<cor>-base`: é a cor única da paleta, como era o `--bs-<cor>` | conferir texto no modo escuro (ver abaixo) |
 | `varBsBodyColor` | 3 | apelido `--app-body-color` e dois `style` | `--bs-fg-body` | nada |
 | `varBsSecondaryColor` | 1 | apelido `--app-secondary-color` (5 usos, todos `color`) | `--bs-fg-2` | conferir o tom |
@@ -115,4 +115,4 @@ a mesma cor em claro e escuro, e `-fg` é a versão para texto, que muda com o m
 por `-base` reproduz o que há hoje; separar texto (`-fg`) de fundo (`-base`) é melhoria e pode
 ficar para depois.
 
-Resultado: sobra uma escolha visual (a seta do menu) e três conferências no navegador. O resto é troca mecânica.
+Resultado: não sobra escolha visual; ficam três conferências no navegador. O resto é troca mecânica.

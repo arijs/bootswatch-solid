@@ -18,8 +18,19 @@
  *   rules/themes/<tema>.json   o mesmo, para o que é próprio do tema
  *
  *   node bin/build.mjs [--theme=darkly,flatly] [--out=dist]
+ *
+ * Com alguma opção do gerador, faz UM build com as suas regras, direto em `--out`:
+ *
+ *   npx bootswatch-ve --out=src/bsw --scope=stamped --prefix=x- --class-hash --var-hash
+ *
+ *   --scope=native|stamped   --prefix=<p>   --class-hash   --var-hash
+ *   --var-prefix=<p>   --root-name=<n>   --no-explicit   --no-isolate
+ *
+ * (Função de hash própria só pela API: `createGenerator({ classHash: fn })`.)
+ * Os CSS de origem vêm de `bootstrap` e `bootswatch` instalados no seu projeto.
  */
 
+import { existsSync, realpathSync } from 'node:fs'
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
@@ -53,12 +64,28 @@ export const RUNTIME_CLASSES = [
 	'pointer-event',
 ]
 
-const MODULES = path.resolve(HERE, '..', 'node_modules')
-const BOOTSWATCH_DIST = path.join(MODULES, 'bootswatch', 'dist')
+/** Pasta de um pacote: primeiro no projeto de quem chama, depois junto deste pacote. */
+function packageDir(name) {
+	// À mão, subindo pelos `node_modules`: o `exports` do pacote pode não expor o
+	// `package.json`, e aí `require.resolve` não acha.
+	for (const from of [process.cwd(), HERE])
+		for (let dir = from; ; dir = path.dirname(dir)) {
+			const candidate = path.join(dir, 'node_modules', name)
+			if (existsSync(path.join(candidate, 'package.json'))) return candidate
+			if (dir === path.dirname(dir)) break
+		}
+	throw new Error(`"${name}" não está instalado: npm install ${name}@6.0.0-alpha.2`)
+}
+const lazy = (make) => {
+	let value
+	return () => (value ??= make())
+}
+const bootstrapCss = lazy(() => path.join(packageDir('bootstrap'), 'dist', 'css', 'bootstrap.css'))
+const bootswatchDist = lazy(() => path.join(packageDir('bootswatch'), 'dist'))
 
 /** `bootstrap` (o tema padrão) + os temas do Bootswatch. */
 export async function listThemes() {
-	const themes = (await readdir(BOOTSWATCH_DIST, { withFileTypes: true }))
+	const themes = (await readdir(bootswatchDist(), { withFileTypes: true }))
 		.filter((e) => e.isDirectory())
 		.map((e) => e.name)
 	return ['bootstrap', ...themes.sort()]
@@ -66,8 +93,8 @@ export async function listThemes() {
 
 export function themeCssPath(theme) {
 	return theme === 'bootstrap'
-		? path.join(MODULES, 'bootstrap', 'dist', 'css', 'bootstrap.css')
-		: path.join(BOOTSWATCH_DIST, theme, 'bootstrap.css')
+		? bootstrapCss()
+		: path.join(bootswatchDist(), theme, 'bootstrap.css')
 }
 
 /** tema → CSS; `bootstrap` primeiro (é a referência da base). */
@@ -96,7 +123,29 @@ async function main() {
 	const args = process.argv.slice(2)
 	const arg = (k) => args.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3)
 	const themes = arg('theme')?.split(',') ?? (await listThemes())
-	const out = path.resolve(HERE, '..', arg('out') ?? 'dist')
+	const has = (k) => args.includes(`--${k}`)
+	// Alguma opção do gerador: um build só, com essas regras, direto em `--out`.
+	const custom =
+		['scope', 'prefix', 'var-prefix', 'root-name'].some((k) => arg(k) !== undefined) ||
+		['class-hash', 'var-hash', 'no-explicit', 'no-isolate'].some(has)
+	const variants = custom
+		? {
+				'': {
+					scope: arg('scope') ?? 'native',
+					prefix: arg('prefix') ?? '',
+					classHash: has('class-hash'),
+					varHash: has('var-hash'),
+					...(arg('var-prefix') !== undefined && { varPrefix: arg('var-prefix') }),
+					...(arg('root-name') !== undefined && { rootName: arg('root-name') }),
+					explicit: !has('no-explicit'),
+					isolate: !has('no-isolate'),
+				},
+			}
+		: VARIANTS
+	if (custom && !arg('out'))
+		throw new Error('um build com opções próprias precisa de --out=<pasta>')
+	// `--out` é relativo a quem chama; sem ele, o `dist/` do pacote.
+	const out = arg('out') ? path.resolve(arg('out')) : path.resolve(HERE, '..', 'dist')
 	await rm(out, { recursive: true, force: true })
 
 	const sources = await loadSources(themes)
@@ -105,7 +154,7 @@ async function main() {
 	const mb = (n) => (n / 1048576).toFixed(2)
 	const kb = (n) => (n / 1024).toFixed(1)
 
-	for (const [variant, options] of Object.entries(VARIANTS)) {
+	for (const [variant, options] of Object.entries(variants)) {
 		const t0 = performance.now()
 		const built = createGenerator({ ...options, extraClasses: RUNTIME_CLASSES }).build({
 			sources,
@@ -134,7 +183,7 @@ async function main() {
 		const themeBytes = Object.values(built.manifest.themes).map((t) => t.bytes)
 		const mean = themeBytes.reduce((a, b) => a + b, 0) / themeBytes.length
 		console.log(
-			`${variant.padEnd(7)} ${sources.size} temas  base ${kb(base)} KB  tema ${kb(mean)} KB (média)  ` +
+			`${(variant || 'build').padEnd(7)} ${sources.size} temas  base ${kb(base)} KB  tema ${kb(mean)} KB (média)  ` +
 				`base + temas ${mb(base + mean * themeBytes.length)} MB (fonte ${mb(srcBytes)} MB)  ` +
 				`${Object.keys(built.manifest.families).length} famílias  ${built.files.size} arquivos, ${mb(total)} MB  ` +
 				`${((performance.now() - t0) / 1000).toFixed(1)} s`,
@@ -142,7 +191,8 @@ async function main() {
 	}
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// `realpath`: pelo `npx` o caminho chamado é um link em `node_modules/.bin`.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
 	main().catch((e) => {
 		console.error(e)
 		process.exit(1)

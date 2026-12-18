@@ -2,7 +2,7 @@
  * Elo reativo entre o app Solid e o CSS do pacote. NÃO são componentes de UI: é só
  * o tema ativo em contexto e o `cx` que monta a lista de classes de cada elemento.
  *
- *   import { scope, stamp, vars, body, darklyTheme, elButton, btnSolid } from '…/hashed/names.js'
+ *   import { scope, stamp, vars, body, darklyTheme, elButton, btnSolid } from '…/hashed/names'
  *
  *   <BootswatchProvider names={{ scope, stamp, vars }} theme={darklyTheme}>
  *     {(() => {

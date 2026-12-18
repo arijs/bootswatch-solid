@@ -1,10 +1,10 @@
 /**
  * Plugin Vite: no build, enxuga o CSS do pacote para as classes que o app usa.
  *
- *   import { bootswatch } from '@arijs/bootswatch-next/vite'
+ *   import { bootswatch } from '@arijs/bootswatch-ve/vite'
  *   plugins: [bootswatch({ variant: 'hashed' })]
  *
- * O app importa os nomes (`import { btn } from '…/hashed/names.js'`) e o CSS
+ * O app importa os nomes (`import { btn } from '…/hashed/names'`) e o CSS
  * (`import '…/hashed/base/all.css'`, `import('…/hashed/themes/darkly.css')`). O sinal
  * de uso é o próprio bundle: o que o tree-shaking deixou nos chunks JS (e no HTML) é
  * o que está em uso. Cada CSS do bundle perde as regras do pacote que essas classes
@@ -51,7 +51,7 @@ const replaceNames = (text, renames) =>
 export function bootswatch({ variant = 'hashed', names, safelist = [], disabled = false } = {}) {
 	let purger = null
 	return {
-		name: '@arijs/bootswatch:purge',
+		name: '@arijs/bootswatch-ve:purge',
 		apply: 'build',
 		buildStart() {
 			if (disabled) return
