@@ -381,16 +381,14 @@ export function namesModules(names, manifest) {
 		]),
 	])
 	if (elementEntries.length) put('names/elements', elementEntries)
-	// Custom properties: `import { btnBg } from '…/names/vars'` → `var(${btnBg})`.
-	const varIds = new Set()
+	// As custom properties também num módulo só delas, com os mesmos identificadores.
 	put(
 		'names/vars',
-		Object.entries(names.vars).map(([source, value]) => {
-			let id = toIdentifier(source.replace(/^--(?:bs-)?/, ''))
-			while (varIds.has(id)) id += '_'
-			varIds.add(id)
-			return [id, value, `\`${source}\``]
-		}),
+		Object.entries(names.vars).map(([source, name]) => [
+			ids.get(`--${source}`),
+			name,
+			`\`${source}\``,
+		]),
 	)
 	for (const [family, { classes }] of Object.entries(manifest.families))
 		if (classes.length) put(`names/${family}`, classes.map(classEntry))

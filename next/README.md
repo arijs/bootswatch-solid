@@ -204,9 +204,9 @@ No fixture do teste (a marcação de todos os componentes, build de 3 temas): ba
 106 KB, tema de 51 KB para 30 KB (`hashed`, darkly). Com 7 nomes, 27 KB; sem classe
 nenhuma sobram 21 KB (variáveis, `@font-face`).
 
-`names/vars.js` exporta as custom properties pelo nome de origem sem o prefixo
-(`btnBg` → `--bs-btn-bg`, ou o hash), para escrever `var(${btnBg})` sem depender da
-variante.
+`names/vars.js` exporta só as custom properties, com os mesmos identificadores de
+`names.js` (`$btnBg` → `--bs-btn-bg`, ou o hash), para escrever `var(${$btnBg})` sem
+depender da variante nem importar as classes.
 
 ## Variantes pré-compiladas
 

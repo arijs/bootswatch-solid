@@ -23,7 +23,8 @@ nos utilitários; plugin e pacote Solid antes da tabela v5→v6):
 - **Saída**: `rules/base.json` (a base inteira, cada regra com a sua família) e
   `rules/themes/<tema>.json`. `utilities.json` e `emitUtilities` saíram: os utilitários são
   `emitRules(base, used, { families: ['utilities'] })`.
-- **`names/vars.js|.d.ts`**: as custom properties pelo nome de origem sem prefixo (`btnBg`).
+- **`names/vars.js|.d.ts`**: só as custom properties, com os identificadores que `names.js` já
+  usa (`$btnBg`; vieram do trabalho do runtime JS, em outra sessão).
 
 ## Limites
 
