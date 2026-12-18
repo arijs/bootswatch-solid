@@ -57,6 +57,12 @@ export function createGenerator({
 	 */
 	isolate = true,
 	/**
+	 * Nenhum estilo implícito (padrão): seletor de tag vira classe (`button` →
+	 * `el-button`) e todo elemento estilizado carrega ao menos uma classe do pacote.
+	 * `false` mantém os seletores de tag do Bootstrap.
+	 */
+	explicit = true,
+	/**
 	 * Classes que nenhum CSS declara mas que precisam de nome final (as que o runtime JS
 	 * usa só por JS, como `carousel-item-clone`). Entram em `names.classes`.
 	 */
@@ -67,8 +73,10 @@ export function createGenerator({
 	const namer = createNamer({ prefix, classHash, varPrefix, varHash })
 	const varsClass = namer.scope(`${rootName}-vars`)
 	const bodyClass = namer.scope(`${rootName}-body`)
-	// Modo carimbado: a base é de todos os temas, então o carimbo dela é genérico.
-	const stampClass = scope === 'stamped' ? namer.scope(rootName) : null
+	// Carimbo genérico. Carimbado: a base é de todos os temas, então o carimbo dela não
+	// pode ser a classe do tema. Nativo explícito: marca o elemento que não tem outra
+	// classe do pacote (`*`, `[type=button]`…).
+	const stampClass = scope === 'stamped' || explicit ? namer.scope(rootName) : null
 
 	return {
 		scope,
@@ -125,12 +133,18 @@ export function createGenerator({
 			for (const css of sources.values())
 				for (const v of declaredVars(css)) if (!baseRootVars.has(v)) known.add(v)
 
-			const common = { scope, namer, varsClass, bodyClass, classNames, keyframeNames }
+			const common = {
+				scope,
+				namer,
+				varsClass,
+				bodyClass,
+				classNames,
+				keyframeNames,
+				explicit,
+				stampClass,
+			}
 			const baseBanner = banner(sources.get(part.reference))
-			const emit = (
-				root,
-				{ scopeClass, imports = [], top = '', resetVars = null, stamp },
-			) => {
+			const emit = (root, { scopeClass, imports = [], top = '', resetVars = null }) => {
 				const head = ['@charset "UTF-8";', ...imports, layerOrder]
 					.filter(Boolean)
 					.join('\n')
@@ -138,7 +152,6 @@ export function createGenerator({
 					...common,
 					scopeClass,
 					resetVars,
-					stampClass: stamp,
 				})
 				// `@charset` tem de ser a primeira coisa do arquivo.
 				return top ? css.replace(/^(@charset [^;]+;)/, `$1\n${top}`) : css
@@ -214,7 +227,6 @@ export function createGenerator({
 					imports,
 					top: theme === part.reference ? baseBanner : banner(sources.get(theme)),
 					resetVars: isolate ? known : null,
-					stamp: stampClass,
 				})
 				files.set(`themes/${theme}.css`, css)
 				manifest.themes[theme] = { file: `themes/${theme}.css`, bytes: bytes(css), imports }
@@ -225,11 +237,20 @@ export function createGenerator({
 			const classes = {}
 			for (const name of [...new Set([...classNames, ...extraClasses])].sort())
 				classes[name] = namer.cls(name)
+			// Classes de elemento criadas pela transformação (`el-button`…).
+			const elements = {}
+			for (const [source, final] of [...namer.maps.class].sort(([a], [b]) =>
+				a < b ? -1 : 1,
+			))
+				if (source.startsWith('el-') && !classNames.has(source))
+					elements[source.slice(3)] = final
 			const names = {
 				scope,
+				explicit,
 				root: { vars: varsClass, body: bodyClass },
 				stamp: stampClass,
 				themes: Object.fromEntries(themeClass),
+				elements,
 				classes,
 				vars: sorted(namer.maps.var),
 				keyframes: sorted(namer.maps.keyframes),
@@ -296,16 +317,18 @@ export function namesModules(names, manifest) {
 			'Estilos de `html`/`body` (fundo, cor, tipografia); opcional na raiz do tema.',
 		],
 	]
-	// `stamp` sai sempre (nulo no modo nativo), para um import nomeado valer nas duas.
+	// `stamp` sai sempre (nulo sem carimbo: nativo com `explicit: false`), para um import
+	// nomeado valer em qualquer variante.
 	fixed.push([
 		'stamp',
 		names.stamp ?? null,
-		'Carimbo genérico do modo carimbado: todo elemento estilizado leva, junto da classe do tema. Nulo no modo nativo.',
+		'Carimbo genérico: marca o elemento como estilizado pelo pacote. Nulo no modo nativo sem `explicit`.',
 		'string | null',
 	])
 	for (const [id] of fixed) claim(`!${id}`, id, { strict: true })
 	for (const theme of Object.keys(names.themes))
 		claim(`!theme:${theme}`, `${toIdentifier(theme)}Theme`)
+	for (const tag of Object.keys(names.elements)) claim(`!el:${tag}`, toIdentifier(`el-${tag}`))
 	for (const source of Object.keys(names.classes)) claim(source, toIdentifier(source))
 	// Custom properties: `--bs-carousel-interval` → `$carouselInterval`. O `$` não sai de
 	// `toIdentifier`, então não colide com classe; colisão entre vars é erro.
@@ -317,6 +340,12 @@ export function namesModules(names, manifest) {
 		dts: `${entries.map(([id, , doc, type = 'string']) => `/** ${doc} */\nexport declare const ${id}: ${type}`).join('\n')}\n`,
 	})
 	const classEntry = (source) => [ids.get(source), names.classes[source], `\`.${source}\``]
+
+	const elementEntries = Object.entries(names.elements).map(([tag, value]) => [
+		ids.get(`!el:${tag}`),
+		value,
+		`Elemento \`<${tag}>\`: as regras que o Bootstrap escreve para a tag.`,
+	])
 
 	const out = new Map()
 	const put = (path, entries) => {
@@ -331,6 +360,7 @@ export function namesModules(names, manifest) {
 			cls,
 			`Classe do tema "${theme}".`,
 		]),
+		...elementEntries,
 		...Object.keys(names.classes).map(classEntry),
 		...Object.entries(names.vars).map(([source, name]) => [
 			ids.get(`--${source}`),
@@ -338,6 +368,7 @@ export function namesModules(names, manifest) {
 			`\`${source}\``,
 		]),
 	])
+	if (elementEntries.length) put('names/elements', elementEntries)
 	for (const [family, { classes }] of Object.entries(manifest.families))
 		if (classes.length) put(`names/${family}`, classes.map(classEntry))
 	return out

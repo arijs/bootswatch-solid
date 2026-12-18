@@ -84,21 +84,36 @@ function collect({ selector, index = 0, own = null, keyframes, vars }) {
 	}))
 }
 
-/** Roda na página: aplica o mapa de nomes (e o carimbo do tema) à marcação. */
-function applyNames({ selector, classes, stamp }) {
-	const stamps = (theme) => (stamp ? [stamp, theme] : [])
+/**
+ * Roda na página: aplica à marcação do Bootstrap o que o pacote exige — nomes
+ * finais, carimbo, classe do tema (modo carimbado) e classe do elemento
+ * (`<button>` → `el-button`), na ordem canônica: carimbo, tema, elemento, resto.
+ */
+function applyNames({ selector, classes, elements, stamp, themed }) {
 	const unknown = new Set()
+	const own = (el, theme) => {
+		const out = []
+		if (stamp) out.push(stamp)
+		if (themed) out.push(theme)
+		const tag = elements[el.tagName.toLowerCase()]
+		if (tag) out.push(tag)
+		return out
+	}
 	for (const root of document.querySelectorAll(selector)) {
 		const theme = root.dataset.stamp
 		for (const el of root.querySelectorAll('*')) {
 			if (el.closest('[data-stamp]') !== root) continue
-			for (const cls of [...el.classList]) {
-				if (cls in classes) el.classList.replace(cls, classes[cls])
-				else unknown.add(cls)
+			const mapped = []
+			for (const cls of el.classList) {
+				if (cls in classes) mapped.push(classes[cls])
+				else {
+					unknown.add(cls)
+					mapped.push(cls)
+				}
 			}
-			el.classList.add(...stamps(theme))
+			el.className = [...own(el, theme), ...mapped].join(' ')
 		}
-		root.classList.add(...stamps(theme))
+		root.className = [...own(root, theme), ...root.classList].join(' ')
 	}
 	return [...unknown]
 }
@@ -171,7 +186,11 @@ for (const [name, options] of Object.entries(CONFIGS)) {
 	const built = new Map(
 		list.map((t) => [t, { css: files.get(`themes/${t}.css`), scopeClass: names.themes[t] }]),
 	)
-	const stamp = names.stamp
+	const marks = {
+		elements: names.elements,
+		stamp: names.stamp,
+		themed: options.scope === 'stamped',
+	}
 	let elements = 0
 
 	for (const theme of list) {
@@ -184,7 +203,7 @@ for (const [name, options] of Object.entries(CONFIGS)) {
 			const unknown = await page.evaluate(applyNames, {
 				selector: '#root',
 				classes: names.classes,
-				stamp,
+				...marks,
 			})
 			if (unknown.length) report(`${name} ${theme}: classes do fixture fora do CSS`, unknown)
 			const got = await page.evaluate(collect, {
@@ -209,7 +228,7 @@ for (const [name, options] of Object.entries(CONFIGS)) {
 		await page.setContent(page_([css, ...pieces], `<body style="margin:0">${root}</body>`), {
 			waitUntil: 'load',
 		})
-		await page.evaluate(applyNames, { selector: '#root', classes: names.classes, stamp })
+		await page.evaluate(applyNames, { selector: '#root', classes: names.classes, ...marks })
 		const got = await page.evaluate(collect, {
 			selector: '#root',
 			keyframes: names.keyframes,
@@ -219,6 +238,37 @@ for (const [name, options] of Object.entries(CONFIGS)) {
 		report(
 			`${name} · ${theme} · dark · por família, tema primeiro`,
 			diff(await referenceOf(theme, 'dark'), got),
+		)
+	}
+
+	// Nenhum estilo implícito: a mesma marcação SEM classe nenhuma, dentro de uma raiz
+	// de tema, tem de sair como numa página sem CSS. A raiz leva só tema + `vars`; o
+	// que ela repassa por herança (custom properties, `color-scheme`, `accent-color`)
+	// não é estilo aplicado ao elemento.
+	if (names.explicit) {
+		const theme = list.includes('darkly') ? 'darkly' : list[0]
+		const bare = fixture.replace(/\sclass="[^"]*"/g, '')
+		const snapshot = async (css, attrs) => {
+			await page.setContent(
+				page_(css, `<body style="margin:0"><div id="root" ${attrs}>${bare}</div></body>`),
+				{ waitUntil: 'load' },
+			)
+			return page.evaluate(collect, { selector: '#root', keyframes: {}, vars: {} })
+		}
+		const themed = await snapshot(
+			[base, built.get(theme).css],
+			`class="${built.get(theme).scopeClass} ${names.root.vars}"`,
+		)
+		// O que a raiz (que TEM classes) repassa por herança vale também na referência.
+		const inherited = await page.evaluate(() => {
+			const cs = getComputedStyle(document.getElementById('root'))
+			return `color-scheme:${cs.colorScheme};accent-color:${cs.accentColor}`
+		})
+		const plain = await snapshot([], `style="${inherited}"`)
+		checked += themed.length
+		report(
+			`${name} · ${theme} · marcação sem classes não recebe estilo`,
+			diff(plain, themed).filter((d) => !/ --[\w-]+: /.test(d)),
 		)
 	}
 
@@ -241,7 +291,7 @@ for (const [name, options] of Object.entries(CONFIGS)) {
 	await page.setContent(page_(css, `<body style="margin:0">${html}</body>`), {
 		waitUntil: 'load',
 	})
-	await page.evaluate(applyNames, { selector: '.nest', classes: names.classes, stamp })
+	await page.evaluate(applyNames, { selector: '.nest', classes: names.classes, ...marks })
 	for (let level = 0; level < nest.length; level++) {
 		const [theme, mode] = nest[level]
 		// Um nível por vez: o estilo computado de todos de uma vez é grande demais.
