@@ -138,7 +138,7 @@ O JS não referencia nenhum nome de `@keyframes` (nem `animationName`, `animatio
 
 | onde | o que faz | decisão proposta |
 |---|---|---|
-| util/scroll-lock.ts | põe `dialog-open` no `<html>`; o CSS `:root.dialog-open { overflow: hidden }` trava a rolagem; mede a barra de rolagem no `<html>` e compensa com `padding` (e `margin` em `.fixed-top/.fixed-bottom/.is-fixed`) | **continua global.** No nosso CSS a regra virou `.tema.vars.dialog-open`: no `<html>` não casa, e na raiz do tema travaria a rolagem do bloco, não a da página. O runtime põe `overflow: hidden` inline no `<html>` (e devolve o valor anterior), mantém a medição e a compensação no `<html>` e ainda põe a classe `dialog-open` (nome do módulo) no `<html>`, como gancho para CSS do usuário. Ajuste manual |
+| util/scroll-lock.ts | põe `dialog-open` no `<html>`; o CSS `:root.dialog-open { overflow: hidden }` trava a rolagem; mede a barra de rolagem no `<html>` e compensa com `padding` (e `margin` em `.fixed-top/.fixed-bottom/.is-fixed`) | **revisto (seção 7):** o runtime não trava nada por conta própria; a trava vai para o elemento que o usuário indicar na opção `scrollLock`. Ajuste manual |
 | nav-overflow.ts:274 | lê `--bs-breakpoint-<x>` em `getComputedStyle(<html>)` | **raiz do tema:** lê do próprio elemento (custom properties herdam, então vem da raiz mais próxima). Ajuste manual + nome dinâmico (3.2) |
 | tooltip.ts:940 | `container: false` → `document.body` | **raiz do tema** do elemento de origem (3.6). Ajuste manual |
 | tooltip.ts:286 | dentro de `<dialog>` aberto, troca `body` pelo dialog | mantém, comparando com "contêiner padrão" em vez de `document.body`. Ajuste manual |
@@ -156,8 +156,8 @@ O JS não referencia nenhum nome de `@keyframes` (nem `animationName`, `animatio
 
 | caso | hoje | proposta |
 |---|---|---|
-| Tooltip / Popover | `body`; dentro de `<dialog>` aberto, o dialog | **raiz do tema** do gatilho (ancestral mais próximo com a classe `vars`); dentro de `<dialog>` aberto, o dialog (que já está dentro do tema); sem raiz, `body`. `container` explícito continua valendo |
-| Datepicker (popup) | `popover="manual"` em `dialog \|\| body` | `dialog`, senão raiz do tema, senão `body`. Por ser top layer, não sofre recorte por `overflow` do contêiner |
+| Tooltip / Popover | `body`; dentro de `<dialog>` aberto, o dialog | **raiz do tema** do gatilho (ancestral mais próximo com a classe `vars`); dentro de `<dialog>` aberto, o dialog (que já está dentro do tema); sem raiz e sem `container`, erro (seção 7). `container` explícito continua valendo |
+| Datepicker (popup) | `popover="manual"` em `dialog \|\| body` | `dialog`, senão raiz do tema; sem raiz, erro (seção 7). Por ser top layer, não sofre recorte por `overflow` do contêiner |
 | Menu | fica no lugar (`container: false`) | sem mudança |
 | `<dialog>` (Dialog, Drawer) | fica no lugar; `showModal()` só muda a renderização | sem mudança |
 
@@ -206,7 +206,7 @@ conhece, então não há nome final para elas no `names.js`. Algumas o usuário 
 Cada item vira um ajuste ancorado no transformador: ele procura o trecho original exato e, se não
 achar (ou achar mais de um), para com mensagem dizendo que o Bootstrap mudou ali.
 
-1. **scroll-lock** — trava global com `overflow` inline no `<html>` (3.5).
+1. **scroll-lock** — trava só no elemento da opção `scrollLock`; padrão desligado (seção 7).
 2. **NavOverflow** — `--bs-breakpoint-*` lido do elemento, não do `<html>`.
 3. **Tooltip** — contêiner padrão = raiz do tema; a troca pelo `<dialog>` aberto compara com o padrão.
 4. **Datepicker** — popup na raiz do tema; carimbo do DOM do vanilla-calendar-pro; a cópia de
@@ -302,7 +302,7 @@ Módulo `runtime/theme.ts`, escrito à mão:
   componente); no `native`, não faz nada.
 - `createElement(tag, ref)`, `setClassName(el, value)` — o que o transformador põe no lugar de
   `document.createElement` e de `el.className = …`.
-- `defaultContainer(el)` — `themeRoot(el) ?? el.ownerDocument.body`.
+- `defaultContainer(el)` — `themeRoot(el)`; sem raiz, erro pedindo `container` (seção 7).
 
 Nos temas aninhados, a raiz mais próxima é a de dentro, então tooltip, popover e menu de um
 componente interno usam o tema interno.
@@ -344,8 +344,67 @@ prefixo `x-` + hash próprio:
 1. Desenho geral (pacote `next-js/`, especificador `#bootswatch-names`, mapa de import/alias como
    caminho principal, `names-global.js` como alternativa, sem padrão embutido).
 2. Mudanças 1, 2 e 3 do gerador (5.3); a 4 é opcional.
-3. Trava de rolagem global, com `overflow` inline no `<html>` (3.5).
+3. ~~Trava de rolagem global no `<html>`~~ — substituída pela seção 7.
 4. Contêiner padrão do Tooltip/Popover na raiz do tema, aceitando o recorte por `overflow` (3.6).
+
+## 7. Revisão: nada global implícito
+
+Pedido depois da etapa 1: evitar qualquer alteração implícita no `<html>`/`body` e deixar ao usuário
+a escolha do elemento que recebe a trava (`overflow: hidden` etc.).
+
+### 7.1 O que de fato rola por trás de um `<dialog>` modal (medido no Chromium)
+
+| situação | sem trava | com `overflow: hidden` no alvo |
+|---|---|---|
+| a página rola (viewport) | **rola** (800px com a roda sobre o backdrop) | não rola |
+| um contêiner interno rola (`div` com `overflow: auto`) | não rola | não rola |
+
+Com `showModal()` o resto da página fica inerte; a roda sobre o backdrop sobe direto para a viewport.
+Então a única rolagem que escapa é a da **página**, e um contêiner interno não precisa de trava. Isso
+também mostra que a regra que o gerador produziu de `:root.dialog-open`
+(`.tema.vars.dialog-open { overflow: hidden }`) não trava nada útil na raiz de um tema que não seja o
+rolador — e numa raiz comum ainda criaria recorte e contexto de formatação novo enquanto o diálogo
+estiver aberto.
+
+### 7.2 Proposta: opção `scrollLock` (Dialog e Drawer)
+
+- **Padrão `false`:** o runtime não toca em `<html>`, `body` nem em nenhum outro elemento fora do
+  componente.
+- Valores: `false` | elemento | seletor | função `(dialog) => elemento | null`. Como toda opção do
+  Bootstrap, vale também por atributo (`data-bs-scroll-lock="html"`) e como padrão de todos pelo
+  mecanismo do próprio Bootstrap (`Dialog.Default.scrollLock = document.documentElement`), sempre
+  escrito pelo usuário.
+- No alvo, enquanto houver diálogo modal aberto que o use: classe `dialog-open` (nome do módulo),
+  `overflow: hidden` inline, compensação da barra de rolagem medida **nele** (`padding`) e margem nos
+  `.fixed-top`/`.fixed-bottom`/`.is-fixed` **dentro dele** que de fato alargarem. Tudo volta ao valor
+  anterior no fechamento; a contagem é por alvo (dois diálogos no mesmo alvo, uma trava).
+- Só age quando o diálogo abre como modal com trava (Dialog `modal: true`; Drawer sem `scroll`), como
+  hoje.
+- O observador que percebe um diálogo removido sem `close()` passa a observar o documento só para
+  leitura; não escreve nada.
+- Na documentação: pela 7.1, o alvo útil é `document.documentElement` quando a página rola.
+- Alternativa sem JS, inteira do usuário: `:root:has(dialog:modal) { overflow: hidden }` (testado: trava
+  com o modal aberto, solta fechado), com `scrollbar-gutter: stable` no `<html>` para não deslocar o
+  layout (não testado: o Chromium headless usa barra sobreposta, de largura zero; pelo mesmo motivo a
+  compensação de largura da `scrollLock` só pode ser testada com barra de largura real).
+
+### 7.3 Demais pontos que dependiam do `<html>`/`body`
+
+| ponto | proposta anterior | agora |
+|---|---|---|
+| Tooltip/Popover sem raiz de tema e sem `container` | cair no `body` | **erro** dizendo que o gatilho está fora de qualquer tema e pedindo `container` |
+| popup do Datepicker sem raiz de tema | cair no `body` | **erro**, idem |
+| hack de toque (iOS) do Tooltip e do Menu: listeners vazios em **todos os filhos do `body`** | manter | listener vazio só na **raiz do tema** do gatilho. Toque fora do tema deixa de fechar o tooltip no iOS. Sem iOS aqui, fica sem teste |
+| `--bs-breakpoint-*` (NavOverflow) | ler do elemento | mantido |
+| Menu `container: true` → `body` | manter | mantido: é escolha explícita do usuário |
+
+Só leitura, sem escrita no `<html>`: `isRTL()` (`dir` do `<html>`), buscas do `SelectorEngine` a partir
+do documento, viewport do ScrollSpy, observador de tema do Datepicker. Ficam como estão.
+
+**Delegação no `document`:** cada componente registra, ao ser importado, listeners de clique/teclado
+no `document` (a data API). Não altera o `<html>`, mas é efeito global implícito do import. Opções:
+manter automática (como o Bootstrap) ou o transformador envolver os registros de nível de módulo numa
+função exportada `enableDataApi(raiz = document)`, que o usuário chama. Pendente de decisão.
 
 ## Apêndice A — constantes de classe, seletor e custom property
 
